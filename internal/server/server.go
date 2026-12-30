@@ -5,6 +5,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -580,15 +582,111 @@ func redactedPingSummary(res collector.TailmeshPingResult) string {
 	return fmt.Sprintf("pong from %s via %s", res.TargetIP, via)
 }
 
-func snapshotSignature(snap collector.TailmeshSnapshot) string {
-	peers := make([]string, 0, len(snap.Peers))
-	for _, p := range snap.Peers {
-		lat := ""
-		if p.LatencyMs != nil {
-			lat = fmt.Sprintf("%.1f", *p.LatencyMs)
-		}
-		peers = append(peers, fmt.Sprintf("%s:%t:%s:%s:%s:%s:%d", p.ID, p.Online, p.ConnectionType, p.CurAddr, p.Relay, lat, len(p.Exposures)))
+func normalizePeerForSignature(p collector.TailmeshPeer) collector.TailmeshPeer {
+	cp := p
+	cp.TxBytes = nil
+	cp.RxBytes = nil
+	cp.LastSeen = ""
+	cp.Active = nil
+	if len(p.TailscaleIPs) > 0 {
+		cp.TailscaleIPs = append([]string(nil), p.TailscaleIPs...)
+		sort.Strings(cp.TailscaleIPs)
 	}
-	sort.Strings(peers)
-	return fmt.Sprintf("%s|%d|%d|%s", snap.Source, len(snap.Exposures), len(snap.IsolationChecks), strings.Join(peers, ","))
+	if len(p.Tags) > 0 {
+		cp.Tags = append([]string(nil), p.Tags...)
+		sort.Strings(cp.Tags)
+	}
+	if len(p.AdvertisedRoutes) > 0 {
+		cp.AdvertisedRoutes = append([]string(nil), p.AdvertisedRoutes...)
+		sort.Strings(cp.AdvertisedRoutes)
+	}
+	if len(p.ApprovedRoutes) > 0 {
+		cp.ApprovedRoutes = append([]string(nil), p.ApprovedRoutes...)
+		sort.Strings(cp.ApprovedRoutes)
+	}
+	if len(p.ExposedPorts) > 0 {
+		cp.ExposedPorts = append([]string(nil), p.ExposedPorts...)
+		sort.Strings(cp.ExposedPorts)
+	}
+	if len(p.Exposures) > 0 {
+		cp.Exposures = append([]collector.TailmeshExposure(nil), p.Exposures...)
+		sort.Slice(cp.Exposures, func(i, j int) bool { return cp.Exposures[i].ID < cp.Exposures[j].ID })
+	}
+	if len(p.Services) > 0 {
+		cp.Services = append([]collector.TailmeshService(nil), p.Services...)
+		sort.Slice(cp.Services, func(i, j int) bool { return cp.Services[i].Name < cp.Services[j].Name })
+	}
+	return cp
+}
+
+// snapshotSignature returns a deterministic SHA-256 hex digest of the meaningful
+// snapshot state, omitting volatile telemetry fields (CollectedAt, CheckedAt,
+// TxBytes, RxBytes, LastSeen, Active) and normalizing slice order.
+func snapshotSignature(snap collector.TailmeshSnapshot) string {
+	norm := snap
+	norm.CollectedAt = ""
+
+	if snap.Self != nil {
+		self := normalizePeerForSignature(*snap.Self)
+		norm.Self = &self
+	}
+	if len(snap.Peers) > 0 {
+		norm.Peers = make([]collector.TailmeshPeer, len(snap.Peers))
+		for i, p := range snap.Peers {
+			norm.Peers[i] = normalizePeerForSignature(p)
+		}
+		sort.Slice(norm.Peers, func(i, j int) bool { return norm.Peers[i].ID < norm.Peers[j].ID })
+	}
+	if len(snap.Exposures) > 0 {
+		norm.Exposures = append([]collector.TailmeshExposure(nil), snap.Exposures...)
+		sort.Slice(norm.Exposures, func(i, j int) bool { return norm.Exposures[i].ID < norm.Exposures[j].ID })
+	}
+	if len(snap.SubnetZones) > 0 {
+		norm.SubnetZones = make([]collector.TailmeshSubnetZone, len(snap.SubnetZones))
+		for i, z := range snap.SubnetZones {
+			cz := z
+			if len(z.ReachableFromPeers) > 0 {
+				cz.ReachableFromPeers = append([]string(nil), z.ReachableFromPeers...)
+				sort.Strings(cz.ReachableFromPeers)
+			}
+			if len(z.AccessByPeer) > 0 {
+				cz.AccessByPeer = make(map[string][]string, len(z.AccessByPeer))
+				for k, v := range z.AccessByPeer {
+					cv := append([]string(nil), v...)
+					sort.Strings(cv)
+					cz.AccessByPeer[k] = cv
+				}
+			}
+			norm.SubnetZones[i] = cz
+		}
+		sort.Slice(norm.SubnetZones, func(i, j int) bool { return norm.SubnetZones[i].ID < norm.SubnetZones[j].ID })
+	}
+	if len(snap.Edges) > 0 {
+		norm.Edges = append([]collector.TailmeshEdge(nil), snap.Edges...)
+		sort.Slice(norm.Edges, func(i, j int) bool { return norm.Edges[i].ID < norm.Edges[j].ID })
+	}
+	if len(snap.Services) > 0 {
+		norm.Services = append([]collector.TailmeshService(nil), snap.Services...)
+		sort.Slice(norm.Services, func(i, j int) bool { return norm.Services[i].Name < norm.Services[j].Name })
+	}
+	if len(snap.IsolationChecks) > 0 {
+		norm.IsolationChecks = make([]collector.TailmeshIsolationSummary, len(snap.IsolationChecks))
+		for i, c := range snap.IsolationChecks {
+			cc := c
+			cc.CheckedAt = ""
+			norm.IsolationChecks[i] = cc
+		}
+		sort.Slice(norm.IsolationChecks, func(i, j int) bool { return norm.IsolationChecks[i].ID < norm.IsolationChecks[j].ID })
+	}
+	if len(snap.Warnings) > 0 {
+		norm.Warnings = append([]string(nil), snap.Warnings...)
+		sort.Strings(norm.Warnings)
+	}
+
+	b, err := json.Marshal(norm)
+	if err != nil {
+		return fmt.Sprintf("err:%v", err)
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }

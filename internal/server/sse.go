@@ -48,7 +48,7 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		sig := snapshotSignature(snap)
 		if !force && sig == lastSig {
 			if time.Since(lastPush) >= s.opts.KeepaliveInterval {
-				_, _ = fmt.Fprintf(w, ": keepalive\n\n")
+				_, _ = fmt.Fprintf(w, "event: heartbeat\ndata: {}\n\n")
 				flusher.Flush()
 				lastPush = time.Now()
 			}
