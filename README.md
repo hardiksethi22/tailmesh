@@ -15,7 +15,7 @@ Try it in one command (synthetic demo tailnet, no Tailscale required):
 
 ```bash
 docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  -p 127.0.0.1:8080:8080 ghcr.io/hardiksethi22/tailmesh:0.3.0 serve --demo --listen 0.0.0.0:8080
+  -p 127.0.0.1:8080:8080 ghcr.io/hardiksethi22/tailmesh:0.3.1 serve --demo --listen 0.0.0.0:8080
 ```
 
 Or open the [live browser demo](https://hardiksethi22.github.io/tailmesh/). Independent open-source project, not affiliated with or endorsed by Tailscale Inc.
@@ -37,18 +37,18 @@ Use **tailmesh** when you want a minimal, strictly read-only Tailscale visibilit
 ### Go Install
 
 ```bash
-go install github.com/hardiksethi22/tailmesh/cmd/tailmesh@v0.3.0
+go install github.com/hardiksethi22/tailmesh/cmd/tailmesh@v0.3.1
 ```
 
 ### Prebuilt Binaries
 
-Download static `CGO_ENABLED=0` archives (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/hardiksethi22/tailmesh/releases/tag/v0.3.0):
+Download static `CGO_ENABLED=0` archives (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/hardiksethi22/tailmesh/releases/tag/v0.3.1):
 
 ```bash
-curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.0/tailmesh_0.3.0_linux_amd64.tar.gz
-curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.1/tailmesh_0.3.1_linux_amd64.tar.gz
+curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.1/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-tar -xzf tailmesh_0.3.0_linux_amd64.tar.gz
+tar -xzf tailmesh_0.3.1_linux_amd64.tar.gz
 ```
 
 ### Docker Compose & Source

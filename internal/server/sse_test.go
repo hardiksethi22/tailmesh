@@ -91,6 +91,13 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 		if len(noisy.IsolationChecks) > 0 {
 			noisy.IsolationChecks[0].CheckedAt = "2099-01-01T00:00:00Z"
 		}
+		for r := range noisy.ReachabilityMatrix.Cells {
+			for c := range noisy.ReachabilityMatrix.Cells[r] {
+				for k := range noisy.ReachabilityMatrix.Cells[r][c].IsolationChecks {
+					noisy.ReachabilityMatrix.Cells[r][c].IsolationChecks[k].CheckedAt = "2099-01-01T00:00:00Z"
+				}
+			}
+		}
 		if got := snapshotSignature(noisy); got != baseSig {
 			t.Fatalf("volatile fields changed signature: %s vs %s", got, baseSig)
 		}

@@ -678,6 +678,25 @@ func snapshotSignature(snap collector.TailmeshSnapshot) string {
 		}
 		sort.Slice(norm.IsolationChecks, func(i, j int) bool { return norm.IsolationChecks[i].ID < norm.IsolationChecks[j].ID })
 	}
+	if len(snap.ReachabilityMatrix.Cells) > 0 {
+		norm.ReachabilityMatrix.Cells = make([][]collector.TailmeshReachabilityCell, len(snap.ReachabilityMatrix.Cells))
+		for r, row := range snap.ReachabilityMatrix.Cells {
+			normRow := make([]collector.TailmeshReachabilityCell, len(row))
+			for c, cell := range row {
+				if len(cell.IsolationChecks) > 0 {
+					checks := make([]collector.TailmeshIsolationSummary, len(cell.IsolationChecks))
+					for k, chk := range cell.IsolationChecks {
+						chk.CheckedAt = ""
+						checks[k] = chk
+					}
+					sort.Slice(checks, func(i, j int) bool { return checks[i].ID < checks[j].ID })
+					cell.IsolationChecks = checks
+				}
+				normRow[c] = cell
+			}
+			norm.ReachabilityMatrix.Cells[r] = normRow
+		}
+	}
 	if len(snap.Warnings) > 0 {
 		norm.Warnings = append([]string(nil), snap.Warnings...)
 		sort.Strings(norm.Warnings)
