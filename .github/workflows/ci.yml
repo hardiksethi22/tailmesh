@@ -101,6 +101,9 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Verify doc image and release tags match docker.yml
+        run: go test -v -count=1 ./internal/brand
+
       - name: Test with race detector (includes isolation guards)
         run: go test -race -count=1 ./...
 
