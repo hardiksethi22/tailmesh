@@ -45,8 +45,12 @@ func TestLoadIsolationFileYAMLAndJSON(t *testing.T) {
 
 func TestLoadFromEnvAllowedHosts(t *testing.T) {
 	t.Setenv("TAILMESH_ALLOWED_HOSTS", " tailmesh.example.com , , view.internal. ")
+	t.Setenv("TAILMESH_ALLOW_USERS", " alice@example.com , tag:ops , ")
 	cfg := LoadFromEnv()
 	if len(cfg.AllowedHosts) != 2 || cfg.AllowedHosts[0] != "tailmesh.example.com" || cfg.AllowedHosts[1] != "view.internal." {
 		t.Fatalf("unexpected AllowedHosts: %#v", cfg.AllowedHosts)
+	}
+	if len(cfg.AllowUsers) != 2 || cfg.AllowUsers[0] != "alice@example.com" || cfg.AllowUsers[1] != "tag:ops" {
+		t.Fatalf("unexpected AllowUsers: %#v", cfg.AllowUsers)
 	}
 }

@@ -40,6 +40,7 @@ type Config struct {
 	PolicyFile        string
 	IsolationFile     string
 	AllowedHosts      []string
+	AllowUsers        []string
 	ExpectedIsolation []ExpectedIsolationRule
 }
 
@@ -54,6 +55,7 @@ func LoadFromEnv() Config {
 		PolicyFile:        strings.TrimSpace(os.Getenv("TAILMESH_POLICY_FILE")),
 		IsolationFile:     strings.TrimSpace(os.Getenv("TAILMESH_ISOLATION_FILE")),
 		AllowedHosts:      SplitCSVEnv(os.Getenv("TAILMESH_ALLOWED_HOSTS")),
+		AllowUsers:        SplitCSVEnv(os.Getenv("TAILMESH_ALLOW_USERS")),
 	}
 }
 

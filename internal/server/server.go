@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"net/netip"
@@ -45,6 +46,10 @@ type Options struct {
 	AllowedHosts []string
 	// AllowedHostsFunc returns dynamic allowed hosts (for example tsnet MagicDNS names and IPs).
 	AllowedHostsFunc func() []string
+	// TSNetAuth enables Tailscale WhoIs authentication when serving over --tsnet.
+	TSNetAuth *TSNetAuth
+	// Logger receives server-side diagnostic and error details omitted from HTTP responses.
+	Logger *log.Logger
 	// PollInterval overrides SSE polling cadence in tests.
 	PollInterval time.Duration
 	// KeepaliveInterval overrides SSE keepalive cadence in tests.
@@ -96,7 +101,7 @@ func New(col *collector.Collector, opts Options) (*Server, error) {
 	mux.HandleFunc("/api/", s.handleUnknownAPI)
 	mux.HandleFunc("/", s.handleStatic)
 
-	s.handler = s.withSecurityHeaders(s.withHostValidation(mux))
+	s.handler = s.withSecurityHeaders(s.withHostValidation(s.withTSNetAuth(mux)))
 	return s, nil
 }
 

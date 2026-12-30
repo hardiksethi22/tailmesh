@@ -78,6 +78,8 @@ func runServe(args []string) int {
 	tsnetTLS := fs.Bool("tsnet-tls", false, "Serve HTTPS on :443 via Tailscale TLS when --tsnet is enabled")
 	allowedHostsFlag := &stringSliceFlag{values: cfg.AllowedHosts}
 	fs.Var(allowedHostsFlag, "allowed-host", "Additional allowed Host header value (repeatable; env: TAILMESH_ALLOWED_HOSTS)")
+	allowUsersFlag := &stringSliceFlag{values: cfg.AllowUsers}
+	fs.Var(allowUsersFlag, "allow-user", "Allowed Tailscale login or tag: entry in --tsnet mode (repeatable; env: TAILMESH_ALLOW_USERS)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -109,6 +111,7 @@ func runServe(args []string) int {
 		ln               net.Listener
 		tsNode           *tsnet.Server
 		allowedHostsFunc func() []string
+		tsnetAuth        *server.TSNetAuth
 	)
 	if *useTSNet {
 		tsNode = &tsnet.Server{
@@ -131,7 +134,15 @@ func runServe(args []string) int {
 			fmt.Fprintf(os.Stderr, "tsnet local client error: %v\n", err)
 			return 1
 		}
+		if st, err := tsLC.StatusWithoutPeers(ctx); err == nil && st != nil && st.Self != nil && st.Self.IsTagged() && len(allowUsersFlag.values) == 0 {
+			fmt.Fprintf(os.Stderr, "WARNING: --tsnet node is tagged and has no owner; all requests will return 403 until --allow-user or TAILMESH_ALLOW_USERS is set.\n")
+		}
 		allowedHostsFunc = cachedTSNetAllowedHosts(tsNode, tsLC)
+		tsnetAuth = &server.TSNetAuth{
+			WhoIs:      tsLC.WhoIs,
+			SelfStatus: tsLC.StatusWithoutPeers,
+			AllowUsers: allowUsersFlag.values,
+		}
 	}
 
 	srv, err := server.New(col, server.Options{
@@ -139,6 +150,7 @@ func runServe(args []string) int {
 		Redact:           *redactMode,
 		AllowedHosts:     allowedHostsFlag.values,
 		AllowedHostsFunc: allowedHostsFunc,
+		TSNetAuth:        tsnetAuth,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "server init error: %v\n", err)
