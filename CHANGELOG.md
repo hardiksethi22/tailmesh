@@ -5,6 +5,12 @@ All notable changes to **tailmesh** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-30
+
+### Changed
+
+- Redesigned the topology graph for readability on larger tailnets: horizontal zones with 5 or more members pack into 2 side-by-side sub-columns under a spanning header, peer/subnet cards are tightened to `228×108`, edges default to a calm **Key links** mode (whispering same-zone links, soft cross-zone links, port chips only on blocked/drift/focused edges) with zero-jump hover tracing and an **All links** toggle, and opposing vertical stack chips are spaced apart to prevent overlap.
+
 ## [0.2.0] - 2026-12-30
 
 ### Security
