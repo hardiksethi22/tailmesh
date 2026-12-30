@@ -18,6 +18,13 @@ func (s *Server) handleStream(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
+	select {
+	case s.sseSem <- struct{}{}:
+		defer func() { <-s.sseSem }()
+	default:
+		writeJSONError(w, http.StatusServiceUnavailable, "too many concurrent stream clients")
+		return
+	}
 
 	redactResp := r.URL.Query().Get("redact") == "1"
 	h := w.Header()

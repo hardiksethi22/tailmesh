@@ -21,9 +21,16 @@ import (
 
 const (
 	defaultSnapshotCacheTTL = 1500 * time.Millisecond
+	defaultCollectTimeout   = 30 * time.Second
 	maxPolicyFileBytes      = 2 << 20 // 2 MiB
 	maxPreviewQueries       = 5
 )
+
+type collectFlight struct {
+	done chan struct{}
+	snap TailmeshSnapshot
+	err  error
+}
 
 // Collector gathers live read-only Tailmesh snapshots from LocalAPI and optional Cloud API.
 type Collector struct {
@@ -34,9 +41,11 @@ type Collector struct {
 	cacheTTL time.Duration
 	now      func() time.Time
 
-	cacheMu     sync.Mutex
-	cachedSnap  *TailmeshSnapshot
-	cachedUntil time.Time
+	cacheMu      sync.Mutex
+	cachedSnap   *TailmeshSnapshot
+	cachedUntil  time.Time
+	normalFlight *collectFlight
+	forceFlight  *collectFlight
 }
 
 // New constructs a read-only Collector. cloud may be nil when Cloud API credentials are absent.
@@ -80,17 +89,65 @@ func (c *Collector) Ping(ctx context.Context, targetIP string) (TailmeshPingResu
 }
 
 // Collect returns a read-only TailmeshSnapshot from LocalAPI and/or Cloud API.
+// Concurrent cache misses (and concurrent force refreshes) coalesce onto a single collection.
 func (c *Collector) Collect(ctx context.Context, forceRefresh bool) (TailmeshSnapshot, error) {
 	now := c.now()
-	if !forceRefresh {
-		c.cacheMu.Lock()
-		if c.cachedSnap != nil && now.Before(c.cachedUntil) {
-			snap := *c.cachedSnap
-			c.cacheMu.Unlock()
-			return snap, nil
-		}
+	c.cacheMu.Lock()
+	if !forceRefresh && c.cachedSnap != nil && now.Before(c.cachedUntil) {
+		snap := *c.cachedSnap
 		c.cacheMu.Unlock()
+		return snap, nil
 	}
+	var existing *collectFlight
+	if forceRefresh {
+		existing = c.forceFlight
+	} else {
+		existing = c.normalFlight
+	}
+	if existing != nil {
+		c.cacheMu.Unlock()
+		select {
+		case <-existing.done:
+			return existing.snap, existing.err
+		case <-ctx.Done():
+			return TailmeshSnapshot{}, ctx.Err()
+		}
+	}
+	flight := &collectFlight{done: make(chan struct{})}
+	if forceRefresh {
+		c.forceFlight = flight
+	} else {
+		c.normalFlight = flight
+	}
+	c.cacheMu.Unlock()
+
+	go func() {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCollectTimeout)
+		defer cancel()
+		snap, err := c.collectLive(fetchCtx)
+
+		c.cacheMu.Lock()
+		flight.snap = snap
+		flight.err = err
+		if forceRefresh && c.forceFlight == flight {
+			c.forceFlight = nil
+		} else if !forceRefresh && c.normalFlight == flight {
+			c.normalFlight = nil
+		}
+		close(flight.done)
+		c.cacheMu.Unlock()
+	}()
+
+	select {
+	case <-flight.done:
+		return flight.snap, flight.err
+	case <-ctx.Done():
+		return TailmeshSnapshot{}, ctx.Err()
+	}
+}
+
+func (c *Collector) collectLive(ctx context.Context) (TailmeshSnapshot, error) {
+	now := c.now()
 
 	var warnings []string
 	var status *ipnstate.Status

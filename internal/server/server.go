@@ -27,10 +27,12 @@ import (
 )
 
 const (
-	maxPingBodyBytes     = 4096
-	ssePollInterval      = 3500 * time.Millisecond
-	sseKeepaliveInterval = 15 * time.Second
-	demoPingCooldown     = 2 * time.Second
+	maxPingBodyBytes            = 4096
+	ssePollInterval             = 3500 * time.Millisecond
+	sseKeepaliveInterval        = 15 * time.Second
+	demoPingCooldown            = 2 * time.Second
+	defaultMaxSSEClients        = 16
+	defaultForceRefreshCooldown = 2 * time.Second
 )
 
 // Options configures the read-only Tailmesh HTTP server.
@@ -54,6 +56,10 @@ type Options struct {
 	PollInterval time.Duration
 	// KeepaliveInterval overrides SSE keepalive cadence in tests.
 	KeepaliveInterval time.Duration
+	// MaxSSEClients caps concurrent /api/tailmesh/stream connections (default 16).
+	MaxSSEClients int
+	// ForceRefreshCooldown rate-limits ?force=1 on /api/tailmesh (default 2s).
+	ForceRefreshCooldown time.Duration
 }
 
 // Server holds the read-only Tailmesh HTTP handler state.
@@ -62,6 +68,9 @@ type Server struct {
 	opts               Options
 	handler            http.Handler
 	staticAllowedHosts map[string]bool
+	sseSem             chan struct{}
+	forceMu            sync.Mutex
+	lastForceAt        time.Time
 	demoMu             sync.Mutex
 	demoLastPingByIP   map[string]time.Time
 	demoPingOverrides  map[string]collector.TailmeshPingResult
@@ -84,11 +93,18 @@ func New(col *collector.Collector, opts Options) (*Server, error) {
 	if opts.KeepaliveInterval <= 0 {
 		opts.KeepaliveInterval = sseKeepaliveInterval
 	}
+	if opts.MaxSSEClients <= 0 {
+		opts.MaxSSEClients = defaultMaxSSEClients
+	}
+	if opts.ForceRefreshCooldown <= 0 {
+		opts.ForceRefreshCooldown = defaultForceRefreshCooldown
+	}
 
 	s := &Server{
 		col:                col,
 		opts:               opts,
 		staticAllowedHosts: buildAllowedHostSet(opts.AllowedHosts),
+		sseSem:             make(chan struct{}, opts.MaxSSEClients),
 		demoLastPingByIP:   make(map[string]time.Time),
 		demoPingOverrides:  make(map[string]collector.TailmeshPingResult),
 	}
@@ -182,6 +198,11 @@ func (s *Server) handleTailmesh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	force := r.URL.Query().Get("force") == "1"
+	if force && !s.allowForceRefresh(time.Now()) {
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", int(s.opts.ForceRefreshCooldown.Seconds()+0.999)))
+		writeJSONError(w, http.StatusTooManyRequests, "force refresh rate limited; retry after cooldown")
+		return
+	}
 	redactResp := r.URL.Query().Get("redact") == "1"
 	snap, err := s.loadSnapshot(r.Context(), force, redactResp)
 	if err != nil {
@@ -191,6 +212,16 @@ func (s *Server) handleTailmesh(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) allowForceRefresh(now time.Time) bool {
+	s.forceMu.Lock()
+	defer s.forceMu.Unlock()
+	if !s.lastForceAt.IsZero() && now.Sub(s.lastForceAt) < s.opts.ForceRefreshCooldown {
+		return false
+	}
+	s.lastForceAt = now
+	return true
 }
 
 func (s *Server) handleUnknownAPI(w http.ResponseWriter, r *http.Request) {
