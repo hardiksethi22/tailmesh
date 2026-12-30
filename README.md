@@ -1,13 +1,30 @@
 # tailmesh
 
 [![CI](https://github.com/hardiksethi22/tailmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/hardiksethi22/tailmesh/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-0ea5e9)](https://hardiksethi22.github.io/tailmesh/)
 [![Release](https://img.shields.io/github/v/release/hardiksethi22/tailmesh)](https://github.com/hardiksethi22/tailmesh/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Go](https://img.shields.io/github/go-mod/go-version/hardiksethi22/tailmesh)](go.mod)
 
 Single-binary, strictly read-only Tailscale topology visualizer, ACL/Grants reachability verifier, Serve/Funnel exposure inspector, and local `doctor` diagnostic CLI.
 
+> **Try it now:** [Interactive Demo (GitHub Pages)](https://hardiksethi22.github.io/tailmesh/) — runs fully in your browser with synthetic tailnet data, Privacy Mode (`P`), Funnel/Serve badges, PacketFilter drift, and a failing isolation check.
+>
 > **Independent open-source project, not affiliated with or endorsed by Tailscale Inc.**
+
+## Screenshots
+
+| Topology Graph | Reachability Matrix |
+| --- | --- |
+| ![tailmesh topology graph](docs/screenshots/graph-desktop.png) | ![tailmesh reachability matrix](docs/screenshots/matrix-desktop.png) |
+
+| Exposures & Funnel Summary | Privacy Mode (`P`) |
+| --- | --- |
+| ![tailmesh exposures summary](docs/screenshots/exposures-desktop.png) | ![tailmesh privacy mode](docs/screenshots/privacy-desktop.png) |
+
+<p align="center">
+  <img src="docs/screenshots/graph-mobile.png" alt="tailmesh mobile topology view" width="280" />
+</p>
 
 ## Install
 
@@ -104,6 +121,7 @@ Report vulnerabilities privately via [SECURITY.md](SECURITY.md).
 
 - [Architecture](docs/architecture.md)
 - [Configuration Reference](docs/configuration.md)
+- [Deploy on Oracle Cloud (OCI ARM)](docs/deploy-oci.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security Policy](SECURITY.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)

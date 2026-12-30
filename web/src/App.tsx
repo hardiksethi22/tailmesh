@@ -12,6 +12,7 @@ import { PrivacyProvider, usePrivacy } from './utils/privacy';
 
 type ThemeMode = 'graphite' | 'white';
 const THEME_STORAGE_KEY = `${BRAND.storagePrefix}_theme`;
+const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 function formatSourceLabel(source: TailmeshSnapshotSource | null): string {
   if (!source) return 'LOADING';
@@ -59,6 +60,12 @@ function formatStreamMeta(status: StreamStatus): { label: string; dotClass: stri
         dotClass: 'bg-zinc-500',
         title: 'Auto-refresh paused',
       };
+    case 'static':
+      return {
+        label: 'Static',
+        dotClass: 'bg-amber-400',
+        title: 'Zero-backend static demo using synthetic tailnet data (no live SSE stream)',
+      };
     case 'connecting':
     default:
       return {
@@ -72,8 +79,12 @@ function formatStreamMeta(status: StreamStatus): { label: string; dotClass: stri
 const Shell: React.FC = () => {
   const privacy = usePrivacy();
   const [viewMode, setViewMode] = useState<TailmeshViewMode>('graph');
-  const [source, setSource] = useState<TailmeshSnapshotSource | null>(null);
-  const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting');
+  const [source, setSource] = useState<TailmeshSnapshotSource | null>(
+    IS_STATIC_DEMO ? 'demo' : null,
+  );
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>(
+    IS_STATIC_DEMO ? 'static' : 'connecting',
+  );
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) === 'white' ? 'white' : 'graphite';
@@ -92,9 +103,14 @@ const Shell: React.FC = () => {
   }, [theme]);
 
   const streamMeta = formatStreamMeta(streamStatus);
-  const sourceLabel = formatSourceLabel(source);
+  const sourceLabel = IS_STATIC_DEMO ? 'STATIC DEMO' : formatSourceLabel(source);
+  const sourceTitle = IS_STATIC_DEMO
+    ? 'Static GitHub Pages demo using synthetic tailnet data (no backend)'
+    : source
+      ? `Snapshot source: ${source}`
+      : 'Waiting for snapshot';
   const sourceClass =
-    source === 'demo'
+    IS_STATIC_DEMO || source === 'demo'
       ? 'pill-warn'
       : source === 'local-api' || source === 'local-api+cloud-api'
         ? 'pill-ok'
@@ -139,7 +155,7 @@ const Shell: React.FC = () => {
           {/* Right: Source Badge + Live Stream Status + Privacy Toggle (P) + Theme Toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <span
-              title={source ? `Snapshot source: ${source}` : 'Waiting for snapshot'}
+              title={sourceTitle}
               className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-semibold whitespace-nowrap ${
                 source ? sourceClass : 'surface-chip ink-3'
               }`}

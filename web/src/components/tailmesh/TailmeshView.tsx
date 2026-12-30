@@ -29,6 +29,10 @@ import {
   type TailmeshSnapshotSource,
 } from '../../types';
 import { usePrivacy } from '../../utils/privacy';
+import {
+  getStaticDemoSnapshot,
+  simulateStaticDemoPing,
+} from '../../utils/staticDemo';
 import { DetailSideCard } from '../DetailSideCard';
 import { ExposureSummary } from '../ExposureSummary';
 import { VERIFICATION_META, VerificationBadge } from '../VerificationBadge';
@@ -38,8 +42,10 @@ import { TailmeshPeersTable } from './TailmeshPeersTable';
 import { TailmeshPolicyDiagrams } from './TailmeshPolicyDiagrams';
 
 export type TailmeshViewMode = 'graph' | 'exposures' | 'policies' | 'matrix' | 'table';
-export type StreamStatus = 'connecting' | 'live' | 'polling' | 'reconnecting' | 'paused';
+export type StreamStatus = 'connecting' | 'live' | 'polling' | 'reconnecting' | 'paused' | 'static';
 type PeerFilter = 'all' | 'servers' | 'direct' | 'derp';
+
+const IS_STATIC_DEMO = import.meta.env.VITE_STATIC_DEMO === 'true';
 
 export interface TailmeshSelection {
   kind: 'peer' | 'cell' | 'edge';
@@ -130,10 +136,15 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await fetch('/api/tailmesh');
-        if (!res.ok) throw new Error(`Tailmesh API error (${res.status})`);
-        const data = (await res.json()) as TailmeshSnapshot;
-        applySnapshot(data);
+        if (IS_STATIC_DEMO) {
+          applySnapshot(getStaticDemoSnapshot());
+          onStreamStatus?.('static');
+        } else {
+          const res = await fetch('/api/tailmesh');
+          if (!res.ok) throw new Error(`Tailmesh API error (${res.status})`);
+          const data = (await res.json()) as TailmeshSnapshot;
+          applySnapshot(data);
+        }
       } catch (err) {
         if (!silent) {
           setError(err instanceof Error ? err.message : String(err));
@@ -142,7 +153,7 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
         if (!silent) setLoading(false);
       }
     },
-    [applySnapshot],
+    [applySnapshot, onStreamStatus],
   );
 
   useEffect(() => {
@@ -157,6 +168,10 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
   }, [snapshot, hasPolicyLoaded, viewMode, onChangeViewMode]);
 
   useEffect(() => {
+    if (IS_STATIC_DEMO) {
+      onStreamStatus?.('static');
+      return;
+    }
     if (!autoRefresh) {
       onStreamStatus?.('paused');
       return;
@@ -245,16 +260,22 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
       if (!peer.tailscaleIp) return;
       setPingingIps((prev) => new Set(prev).add(peer.tailscaleIp));
       try {
-        const res = await fetch('/api/ping', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetIp: peer.tailscaleIp }),
-        });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error || `Ping failed (${res.status})`);
+        let result: TailmeshPingResult;
+        if (IS_STATIC_DEMO) {
+          await new Promise((resolve) => window.setTimeout(resolve, 260));
+          result = simulateStaticDemoPing(peer.tailscaleIp);
+        } else {
+          const res = await fetch('/api/ping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ targetIp: peer.tailscaleIp }),
+          });
+          if (!res.ok) {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            throw new Error(body.error || `Ping failed (${res.status})`);
+          }
+          result = (await res.json()) as TailmeshPingResult;
         }
-        const result = (await res.json()) as TailmeshPingResult;
         setPingResultsByIp((prev) => ({ ...prev, [result.targetIp]: result }));
 
         const resolveNextConn = (current: TailmeshPeer['connectionType']): TailmeshPeer['connectionType'] =>
@@ -530,21 +551,23 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
             </div>
 
             <div className="flex lg:hidden items-center gap-2 shrink-0">
-              <button
-                type="button"
-                aria-pressed={autoRefresh}
-                onClick={() => setAutoRefresh((v) => !v)}
-                className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-xs font-mono cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] ${
-                  autoRefresh ? 'pill-ok' : 'surface-chip ink-3'
-                }`}
-              >
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    autoRefresh ? 'bg-emerald-400' : 'bg-current opacity-40'
+              {!IS_STATIC_DEMO && (
+                <button
+                  type="button"
+                  aria-pressed={autoRefresh}
+                  onClick={() => setAutoRefresh((v) => !v)}
+                  className={`pressable inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-xs font-mono cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] ${
+                    autoRefresh ? 'pill-ok' : 'surface-chip ink-3'
                   }`}
-                />
-                {autoRefresh ? 'Stream' : 'Paused'}
-              </button>
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      autoRefresh ? 'bg-emerald-400' : 'bg-current opacity-40'
+                    }`}
+                  />
+                  {autoRefresh ? 'Stream' : 'Paused'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void fetchSnapshot(false)}
@@ -595,26 +618,28 @@ export const TailmeshView: React.FC<TailmeshViewProps> = ({
               })}
             </div>
 
-            <button
-              type="button"
-              aria-pressed={autoRefresh}
-              onClick={() => setAutoRefresh((v) => !v)}
-              title={
-                autoRefresh
-                  ? 'Live SSE stream active (click to pause)'
-                  : 'Stream paused (click to resume)'
-              }
-              className={`hidden lg:inline-flex pressable items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-mono cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] ${
-                autoRefresh ? 'pill-ok' : 'surface-chip ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:ink-1'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  autoRefresh ? 'bg-emerald-400' : 'bg-current opacity-40'
+            {!IS_STATIC_DEMO && (
+              <button
+                type="button"
+                aria-pressed={autoRefresh}
+                onClick={() => setAutoRefresh((v) => !v)}
+                title={
+                  autoRefresh
+                    ? 'Live SSE stream active (click to pause)'
+                    : 'Stream paused (click to resume)'
+                }
+                className={`hidden lg:inline-flex pressable items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-mono cursor-pointer transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] ${
+                  autoRefresh ? 'pill-ok' : 'surface-chip ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:ink-1'
                 }`}
-              />
-              {autoRefresh ? 'Stream' : 'Paused'}
-            </button>
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    autoRefresh ? 'bg-emerald-400' : 'bg-current opacity-40'
+                  }`}
+                />
+                {autoRefresh ? 'Stream' : 'Paused'}
+              </button>
+            )}
 
             <button
               type="button"

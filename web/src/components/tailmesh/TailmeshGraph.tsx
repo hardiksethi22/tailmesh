@@ -248,32 +248,32 @@ const TailmeshPeerNode: React.FC<NodeProps<Node<PeerNodeData>>> = ({ data, dragg
         </div>
       )}
 
-      <div className="mt-auto flex min-w-0 items-center gap-2.5 overflow-hidden whitespace-nowrap text-[11px] leading-4">
+      <div className="mt-auto flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[11px] leading-4">
         {isOrigin && (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-200">
+          <span title="Local Tailscale node" className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-200">
             <Compass aria-hidden="true" className="h-3 w-3" />
             Origin
           </span>
         )}
         {routesSubnets && (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-amber-200">
+          <span title="Approved subnet router" className="inline-flex shrink-0 items-center gap-1 font-medium text-amber-200">
             <Waypoints aria-hidden="true" className="h-3 w-3" />
-            Subnet router
+            Router
           </span>
         )}
         {peer.exitNodeOption && (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-200">
+          <span title="Offers exit node" className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-200">
             <Globe aria-hidden="true" className="h-3 w-3" />
-            Exit node
+            Exit
           </span>
         )}
         {expiringSoon ? (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-amber-300">
+          <span title="Key expiring within 14 days" className="inline-flex shrink-0 items-center gap-1 font-medium text-amber-300">
             <KeyRound aria-hidden="true" className="h-3 w-3" />
-            Key expiring
+            Expiring
           </span>
         ) : peer.expiryDisabled ? (
-          <span className="inline-flex shrink-0 items-center gap-1 ink-3">
+          <span title="Key expiry disabled" className="inline-flex shrink-0 items-center gap-1 ink-3">
             <KeyRound aria-hidden="true" className="h-3 w-3" />
             No expiry
           </span>
