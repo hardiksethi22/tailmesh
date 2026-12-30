@@ -42,6 +42,8 @@ func run(args []string) int {
 		return runServe(args[1:])
 	case "doctor":
 		return runDoctor(args[1:])
+	case "diff":
+		return runDiff(args[1:])
 	case "version", "--version", "-v":
 		fmt.Printf("%s %s (%s)\n", brand.BinaryName, brand.Version, brand.ModulePath)
 		return 0
@@ -61,8 +63,9 @@ func printUsage() {
 Usage:
   %s serve  [flags]   Start read-only web UI (default 127.0.0.1:8080)
   %s doctor [flags]   Run local Tailscale diagnostics (no web server or API keys required)
+  %s diff   [flags]   Diff two HuJSON policy files for CI reachability review
   %s version          Print version and module path
-`, brand.DisplayName, brand.CLIName, brand.CLIName, brand.CLIName)
+`, brand.DisplayName, brand.CLIName, brand.CLIName, brand.CLIName, brand.CLIName)
 }
 
 func runServe(args []string) int {
