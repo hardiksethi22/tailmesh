@@ -13,7 +13,7 @@ build: build-web
 
 test:
 	go test -race -count=1 ./...
-	cd web && npx tsc --noEmit
+	cd web && npm test && npx tsc --noEmit
 
 lint:
 	go vet ./...

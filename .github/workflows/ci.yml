@@ -38,9 +38,23 @@ jobs:
         working-directory: web
         run: npx tsc --noEmit
 
+      - name: Test
+        working-directory: web
+        run: npm test
+
       - name: Build embedded assets
         working-directory: web
         run: npm run build
+
+      - name: Verify committed internal/server/dist is up to date
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain -- internal/server/dist)" ]; then
+            echo "error: internal/server/dist is stale; run 'make build-web' and commit the updated bundle" >&2
+            git status --short -- internal/server/dist >&2
+            exit 1
+          fi
+          echo "OK: committed internal/server/dist matches web/src"
 
       - name: Verify zero external resource URLs in built frontend
         run: |
@@ -122,9 +136,11 @@ jobs:
           grep -q '"readOnly":true' /tmp/healthz.json
           root_status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)
           test "$root_status" -eq 200
+          bad_host_status=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: attacker.example' http://127.0.0.1:18080/)
+          test "$bad_host_status" -eq 421
           post_status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/api/policy)
           test "$post_status" -eq 405
-          echo "OK: healthz=200 (readOnly=true), /=${root_status}, POST /api/policy=${post_status}"
+          echo "OK: healthz=200 (readOnly=true), /=${root_status}, bad-host=${bad_host_status}, POST /api/policy=${post_status}"
 
   workflow-lint:
     name: Workflow lint (actionlint)
