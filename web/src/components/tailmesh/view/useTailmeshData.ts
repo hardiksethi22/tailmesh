@@ -33,6 +33,7 @@ export function useTailmeshData({
   const [pingingIps, setPingingIps] = useState<Set<string>>(new Set());
   const [pingResultsByIp, setPingResultsByIp] = useState<Record<string, TailmeshPingResult>>({});
   const lastSseAtRef = useRef<number>(0);
+  const sseLiveRef = useRef<boolean>(false);
 
   const effectiveIntervalMs = Math.max(5000, refreshIntervalMs);
 
@@ -125,11 +126,23 @@ export function useTailmeshData({
       onStreamStatus?.('connecting');
       es = new EventSource('/api/tailmesh/stream');
       es.onopen = () => {
-        if (!disposed) onStreamStatus?.('live');
+        if (!disposed) {
+          sseLiveRef.current = true;
+          lastSseAtRef.current = Date.now();
+          onStreamStatus?.('live');
+        }
       };
+      es.addEventListener('heartbeat', () => {
+        if (!disposed) {
+          sseLiveRef.current = true;
+          lastSseAtRef.current = Date.now();
+          onStreamStatus?.('live');
+        }
+      });
       es.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data) as TailmeshSnapshot;
+          sseLiveRef.current = true;
           lastSseAtRef.current = Date.now();
           applySnapshot(data);
           onStreamStatus?.('live');
@@ -139,6 +152,7 @@ export function useTailmeshData({
         }
       };
       es.onerror = () => {
+        sseLiveRef.current = false;
         disconnect();
         if (!disposed && document.visibilityState !== 'hidden') {
           onStreamStatus?.('reconnecting');
@@ -149,6 +163,7 @@ export function useTailmeshData({
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
+        sseLiveRef.current = false;
         disconnect();
       } else {
         void fetchSnapshot(true);
@@ -157,15 +172,18 @@ export function useTailmeshData({
     };
 
     const onFocus = () => {
-      if (document.visibilityState !== 'hidden') {
+      if (document.visibilityState !== 'hidden' && !sseLiveRef.current) {
         void fetchSnapshot(true);
       }
     };
 
     connect();
+    // Allow a 2x interval grace window so a heartbeat emitted at KeepaliveInterval
+    // does not race fallbackTimer and trigger spurious polling on a healthy stream.
     fallbackTimer = window.setInterval(() => {
       if (document.visibilityState === 'hidden') return;
-      if (Date.now() - lastSseAtRef.current >= effectiveIntervalMs) {
+      if (Date.now() - lastSseAtRef.current >= effectiveIntervalMs * 2) {
+        sseLiveRef.current = false;
         onStreamStatus?.('polling');
         void fetchSnapshot(true);
       }
@@ -175,6 +193,7 @@ export function useTailmeshData({
     window.addEventListener('focus', onFocus);
     return () => {
       disposed = true;
+      sseLiveRef.current = false;
       disconnect();
       if (fallbackTimer !== null) window.clearInterval(fallbackTimer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
