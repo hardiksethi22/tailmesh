@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Build archives & publish GitHub Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify tag matches internal/brand/brand.go Version
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag_version="${TAG#v}"
+          brand_version=$(sed -nE 's/^[[:space:]]*Version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' internal/brand/brand.go)
+          if [ -z "$brand_version" ]; then
+            echo "error: could not extract Version from internal/brand/brand.go" >&2
+            exit 1
+          fi
+          if [ "$tag_version" != "$brand_version" ]; then
+            echo "error: tag ${TAG} (${tag_version}) does not match internal/brand/brand.go Version (${brand_version})" >&2
+            exit 1
+          fi
+          echo "version=${tag_version}" >>"$GITHUB_OUTPUT"
+          echo "OK: tag ${TAG} matches brand.Version ${brand_version}"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Rebuild embedded frontend
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Cross-compile static binaries and package archives
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+
+          targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64"
+          for target in $targets; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            stage="dist/tailmesh_${VERSION}_${goos}_${goarch}"
+            archive="${stage}.tar.gz"
+            mkdir -p "$stage"
+            echo "Building ${goos}/${goarch}..."
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go build -trimpath -ldflags="-s -w" -o "${stage}/tailmesh" ./cmd/tailmesh
+            cp LICENSE README.md "$stage/"
+            tar -C dist -czf "$archive" "$(basename "$stage")"
+            rm -rf "$stage"
+          done
+
+          (cd dist && sha256sum ./*.tar.gz > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, sys
+
+          version = os.environ["VERSION"]
+          with open("CHANGELOG.md", "r", encoding="utf-8") as fh:
+              text = fh.read()
+
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(text)
+          if not match or not match.group(1).strip():
+              sys.stderr.write(f"error: no CHANGELOG.md section found for version {version}\n")
+              sys.exit(1)
+
+          notes = match.group(1).strip() + "\n"
+          with open("dist/release-notes.md", "w", encoding="utf-8") as out:
+              out.write(notes)
+          PY
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          name: v${{ steps.version.outputs.version }}
+          body_path: dist/release-notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt

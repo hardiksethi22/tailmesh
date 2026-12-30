@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest an enhancement that fits tailmesh's strictly read-only model
+title: "[feat]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tailmesh is **strictly read-only**: it never adds SSH libraries, Docker sockets, arbitrary command execution, or Tailscale mutation calls.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What visibility or diagnostic gap are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the CLI flag, check, UI view, or policy evaluation improvement.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: readonly
+    attributes:
+      label: Trust boundary check
+      options:
+        - label: This proposal stays strictly read-only (no mutations, SSH, Docker socket, or shell execution).
+          required: true

@@ -1,0 +1,216 @@
+import React, { useEffect, useState } from 'react';
+import { Eye, EyeOff, Lock, Moon, Sun } from 'lucide-react';
+import { BRAND } from './brand';
+import { ClipboardToast } from './components/ClipboardToast';
+import {
+  TailmeshView,
+  type StreamStatus,
+  type TailmeshViewMode,
+} from './components/tailmesh/TailmeshView';
+import type { TailmeshSnapshotSource } from './types';
+import { PrivacyProvider, usePrivacy } from './utils/privacy';
+
+type ThemeMode = 'graphite' | 'white';
+const THEME_STORAGE_KEY = `${BRAND.storagePrefix}_theme`;
+
+function formatSourceLabel(source: TailmeshSnapshotSource | null): string {
+  if (!source) return 'LOADING';
+  switch (source) {
+    case 'demo':
+      return 'DEMO';
+    case 'local-api':
+    case 'local-cli':
+      return 'LOCAL API';
+    case 'cloud-api':
+    case 'tailscale-api':
+      return 'CLOUD API';
+    case 'local-api+cloud-api':
+      return 'LOCAL + CLOUD';
+    case 'ssh-cli':
+      return 'SSH CLI';
+    case 'config-fallback':
+      return 'FALLBACK';
+  }
+}
+
+function formatStreamMeta(status: StreamStatus): { label: string; dotClass: string; title: string } {
+  switch (status) {
+    case 'live':
+      return {
+        label: 'Live',
+        dotClass: 'bg-emerald-400',
+        title: 'Connected to SSE snapshot stream (/api/tailmesh/stream)',
+      };
+    case 'polling':
+      return {
+        label: 'Polling',
+        dotClass: 'bg-sky-400',
+        title: 'Refreshing via /api/tailmesh fallback poll',
+      };
+    case 'reconnecting':
+      return {
+        label: 'Reconnecting',
+        dotClass: 'bg-amber-400',
+        title: 'SSE stream disconnected; retrying automatically',
+      };
+    case 'paused':
+      return {
+        label: 'Paused',
+        dotClass: 'bg-zinc-500',
+        title: 'Auto-refresh paused',
+      };
+    case 'connecting':
+    default:
+      return {
+        label: 'Connecting',
+        dotClass: 'bg-zinc-400',
+        title: 'Connecting to SSE snapshot stream',
+      };
+  }
+}
+
+const Shell: React.FC = () => {
+  const privacy = usePrivacy();
+  const [viewMode, setViewMode] = useState<TailmeshViewMode>('graph');
+  const [source, setSource] = useState<TailmeshSnapshotSource | null>(null);
+  const [streamStatus, setStreamStatus] = useState<StreamStatus>('connecting');
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'white' ? 'white' : 'graphite';
+    } catch {
+      return 'graphite';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const streamMeta = formatStreamMeta(streamStatus);
+  const sourceLabel = formatSourceLabel(source);
+  const sourceClass =
+    source === 'demo'
+      ? 'pill-warn'
+      : source === 'local-api' || source === 'local-api+cloud-api'
+        ? 'pill-ok'
+        : 'badge-sky';
+
+  return (
+    <div className="min-h-dvh flex flex-col bg-[var(--bg-canvas)] text-[var(--ink-1)]">
+      {/* Compact Single-Header Command Bar */}
+      <header className="sticky top-0 z-40 glass-chrome border-b border-[var(--surface-border)]">
+        <div className="mx-auto flex min-h-[54px] max-w-[1600px] flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2">
+          {/* Left: Brand Mark + Name + Read-only Badge */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--surface-border-strong)] bg-[var(--surface-card)]"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+                <path
+                  d="M6.5 7.5h11M6.5 7.5 12 17M17.5 7.5 12 17"
+                  stroke="currentColor"
+                  strokeOpacity="0.65"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <circle cx="6.5" cy="7.5" r="2.1" fill="currentColor" />
+                <circle cx="17.5" cy="7.5" r="2.1" fill="currentColor" />
+                <circle cx="12" cy="17" r="2.2" fill="#34d399" />
+              </svg>
+            </span>
+            <h1 className="text-[15px] font-semibold tracking-tight ink-1 whitespace-nowrap">
+              {BRAND.name}
+            </h1>
+            <span
+              title="Read-only topology and policy viewer (no tailnet or ACL mutations)"
+              className="surface-chip hidden sm:inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-medium ink-2 whitespace-nowrap"
+            >
+              <Lock className="w-3 h-3 shrink-0" aria-hidden="true" />
+              Read-only
+            </span>
+          </div>
+
+          {/* Right: Source Badge + Live Stream Status + Privacy Toggle (P) + Theme Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              title={source ? `Snapshot source: ${source}` : 'Waiting for snapshot'}
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-semibold whitespace-nowrap ${
+                source ? sourceClass : 'surface-chip ink-3'
+              }`}
+            >
+              {sourceLabel}
+            </span>
+
+            <span
+              title={streamMeta.title}
+              aria-label={`Stream status: ${streamMeta.label}`}
+              className="surface-chip inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10.5px] ink-2 whitespace-nowrap"
+            >
+              <span className={`h-2 w-2 rounded-full ${streamMeta.dotClass}`} aria-hidden="true" />
+              <span className="hidden sm:inline">{streamMeta.label}</span>
+            </span>
+
+            <button
+              type="button"
+              aria-pressed={privacy.enabled}
+              onClick={privacy.toggle}
+              title="Toggle Privacy Mode (press P or Cmd/Ctrl+Shift+P)"
+              className={`no-transition inline-flex min-h-[34px] sm:min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-xs sm:text-[11px] font-medium cursor-pointer whitespace-nowrap ${
+                privacy.enabled
+                  ? 'pill-warn font-semibold'
+                  : 'surface-chip ink-1'
+              }`}
+            >
+              {privacy.enabled ? (
+                <EyeOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <Eye className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{privacy.enabled ? 'Privacy On' : 'Privacy'}</span>
+              <kbd className="rounded border border-current/25 px-1 font-mono text-[10px] leading-[14px] opacity-80">
+                P
+              </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'graphite' ? 'white' : 'graphite'))}
+              aria-label={theme === 'graphite' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'graphite' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="surface-chip pressable inline-flex h-[34px] w-[34px] sm:h-[30px] sm:w-[30px] items-center justify-center rounded-full ink-2 [@media(hover:hover)_and_(pointer:fine)]:hover:ink-1 cursor-pointer"
+            >
+              {theme === 'graphite' ? (
+                <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-3 sm:px-5 py-4 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))]">
+        <TailmeshView
+          viewMode={viewMode}
+          onChangeViewMode={setViewMode}
+          onSourceChange={setSource}
+          onStreamStatus={setStreamStatus}
+        />
+      </main>
+
+      <ClipboardToast />
+    </div>
+  );
+};
+
+export const App: React.FC = () => (
+  <PrivacyProvider>
+    <Shell />
+  </PrivacyProvider>
+);

@@ -1,0 +1,184 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    name: Web (typecheck, build, offline check)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        working-directory: web
+        run: npx tsc --noEmit
+
+      - name: Build embedded assets
+        working-directory: web
+        run: npm run build
+
+      - name: Verify zero external URLs in built frontend
+        run: |
+          set -euo pipefail
+          if grep -rnE 'https?://' internal/server/dist; then
+            echo "error: external http(s):// URL found in internal/server/dist" >&2
+            exit 1
+          fi
+          echo "OK: internal/server/dist contains zero external http(s):// URLs"
+
+  go:
+    name: Go (vet, test, build, smoke)
+    runs-on: ubuntu-latest
+    needs: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Rebuild embedded frontend
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with race detector (includes isolation guards)
+        run: go test -race -count=1 ./...
+
+      - name: Build static binary
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o bin/tailmesh ./cmd/tailmesh
+
+      - name: Smoke test CLI and demo server
+        run: |
+          set -euo pipefail
+          ./bin/tailmesh version
+
+          ./bin/tailmesh serve --demo --listen 127.0.0.1:18080 >/tmp/tailmesh.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18080/api/healthz >/tmp/healthz.json; then
+              ready=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "error: demo server did not become ready" >&2
+            cat /tmp/tailmesh.log >&2
+            exit 1
+          fi
+
+          grep -q '"readOnly":true' /tmp/healthz.json
+          root_status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)
+          test "$root_status" -eq 200
+          post_status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18080/api/policy)
+          test "$post_status" -eq 405
+          echo "OK: healthz=200 (readOnly=true), /=${root_status}, POST /api/policy=${post_status}"
+
+  workflow-lint:
+    name: Workflow lint (actionlint)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run actionlint
+        run: |
+          docker run --rm \
+            -v "${PWD}:/repo:ro" \
+            -w /repo \
+            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        run: |
+          docker run --rm \
+            -v "${PWD}:/repo:ro" \
+            -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            detect --source . --redact --verbose
+
+  container:
+    name: Container (build, smoke, Trivy scan)
+    runs-on: ubuntu-latest
+    needs: [web, go]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build CI image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: tailmesh:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test hardened container
+        run: |
+          docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges tailmesh:ci version
+
+      - name: Scan image with Trivy
+        run: |
+          set -euo pipefail
+          docker save tailmesh:ci -o /tmp/tailmesh-ci.tar
+          docker run --rm \
+            -v /tmp/tailmesh-ci.tar:/image.tar:ro \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --input /image.tar --ignore-unfixed --severity CRITICAL,HIGH --exit-code 1

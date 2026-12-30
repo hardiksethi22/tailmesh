@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a bug in tailmesh serve, doctor, policy evaluation, or the web UI
+title: "[bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Before pasting diagnostic output, logs, or screenshots, press `P` in the web UI or run `tailmesh doctor --redact` to scrub hostnames, Tailscale IPs, emails, and tailnet domains. Never share OAuth secrets or API keys.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands, flags, or UI interactions that trigger the issue.
+      placeholder: |
+        1. Run `tailmesh ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Redacted doctor output / logs (optional)
+      description: Paste output of `tailmesh doctor --redact` (or `--json --redact`).
+      render: text
+
+  - type: input
+    id: version
+    attributes:
+      label: tailmesh version
+      description: Output of `tailmesh version`
+      placeholder: tailmesh 0.1.0 (github.com/hardiksethi22/tailmesh)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, architecture, Tailscale version, and install method (binary, go install, Docker)
+      placeholder: Linux amd64, Tailscale 1.x, Docker
+    validations:
+      required: true
