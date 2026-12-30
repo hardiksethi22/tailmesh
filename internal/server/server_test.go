@@ -53,7 +53,7 @@ func TestReadOnlySurfaceAndSecurityHeaders(t *testing.T) {
 		{http.MethodPut, "/api/devices/123", http.StatusMethodNotAllowed},
 	} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req := httptest.NewRequest(tc.method, "http://127.0.0.1:8080"+tc.path, nil)
 		s.Handler().ServeHTTP(rec, req)
 		if rec.Code != tc.want {
 			t.Errorf("%s %s: got %d, want %d (body=%s)", tc.method, tc.path, rec.Code, tc.want, rec.Body.String())
@@ -70,7 +70,7 @@ func TestReadOnlySurfaceAndSecurityHeaders(t *testing.T) {
 func TestDemoSnapshotAndRedaction(t *testing.T) {
 	s := newTestServer(t, Options{Demo: true, Redact: true})
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/tailmesh", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/tailmesh", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/tailmesh got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -116,7 +116,7 @@ func TestPingValidationRateLimitAndOrigin(t *testing.T) {
 
 	// Unknown IP rejected.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/ping", bytes.NewBufferString(`{"targetIp":"8.8.8.8"}`))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ping", bytes.NewBufferString(`{"targetIp":"8.8.8.8"}`))
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("unknown IP ping got %d, want 403", rec.Code)
@@ -124,7 +124,7 @@ func TestPingValidationRateLimitAndOrigin(t *testing.T) {
 
 	// Malformed IP rejected.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/ping", bytes.NewBufferString(`{"targetIp":"not-an-ip"}`))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ping", bytes.NewBufferString(`{"targetIp":"not-an-ip"}`))
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("malformed IP ping got %d, want 400", rec.Code)
@@ -132,7 +132,7 @@ func TestPingValidationRateLimitAndOrigin(t *testing.T) {
 
 	// Oversized body rejected.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/ping", bytes.NewBufferString(`{"targetIp":"`+strings.Repeat("1", 5000)+`"}`))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ping", bytes.NewBufferString(`{"targetIp":"`+strings.Repeat("1", 5000)+`"}`))
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized ping got %d, want 413", rec.Code)
@@ -150,7 +150,7 @@ func TestPingValidationRateLimitAndOrigin(t *testing.T) {
 
 	// Immediate repeat hits rate limit.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/api/ping", bytes.NewBufferString(`{"targetIp":"`+targetIP+`"}`))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/api/ping", bytes.NewBufferString(`{"targetIp":"`+targetIP+`"}`))
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("rapid repeat ping got %d, want 429", rec.Code)

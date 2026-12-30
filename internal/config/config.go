@@ -39,6 +39,7 @@ type Config struct {
 	Tailnet           string
 	PolicyFile        string
 	IsolationFile     string
+	AllowedHosts      []string
 	ExpectedIsolation []ExpectedIsolationRule
 }
 
@@ -52,7 +53,26 @@ func LoadFromEnv() Config {
 		Tailnet:           strings.TrimSpace(os.Getenv("TS_TAILNET")),
 		PolicyFile:        strings.TrimSpace(os.Getenv("TAILMESH_POLICY_FILE")),
 		IsolationFile:     strings.TrimSpace(os.Getenv("TAILMESH_ISOLATION_FILE")),
+		AllowedHosts:      SplitCSVEnv(os.Getenv("TAILMESH_ALLOWED_HOSTS")),
 	}
+}
+
+// SplitCSVEnv splits a comma-separated env var value, trimming whitespace and dropping empty items.
+func SplitCSVEnv(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // RegisterFlags binds Tailmesh's configuration fields to a FlagSet, preserving

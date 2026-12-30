@@ -41,6 +41,10 @@ type Options struct {
 	SnapshotFunc func(ctx context.Context, force bool) (collector.TailmeshSnapshot, error)
 	// PingFunc overrides ping execution in tests.
 	PingFunc func(ctx context.Context, targetIP string) (collector.TailmeshPingResult, error)
+	// AllowedHosts lists extra Host header values (in addition to loopback) allowed by the server.
+	AllowedHosts []string
+	// AllowedHostsFunc returns dynamic allowed hosts (for example tsnet MagicDNS names and IPs).
+	AllowedHostsFunc func() []string
 	// PollInterval overrides SSE polling cadence in tests.
 	PollInterval time.Duration
 	// KeepaliveInterval overrides SSE keepalive cadence in tests.
@@ -49,12 +53,13 @@ type Options struct {
 
 // Server holds the read-only Tailmesh HTTP handler state.
 type Server struct {
-	col               *collector.Collector
-	opts              Options
-	handler           http.Handler
-	demoMu            sync.Mutex
-	demoLastPingByIP  map[string]time.Time
-	demoPingOverrides map[string]collector.TailmeshPingResult
+	col                *collector.Collector
+	opts               Options
+	handler            http.Handler
+	staticAllowedHosts map[string]bool
+	demoMu             sync.Mutex
+	demoLastPingByIP   map[string]time.Time
+	demoPingOverrides  map[string]collector.TailmeshPingResult
 }
 
 // New constructs a read-only Tailmesh HTTP server.
@@ -76,10 +81,11 @@ func New(col *collector.Collector, opts Options) (*Server, error) {
 	}
 
 	s := &Server{
-		col:               col,
-		opts:              opts,
-		demoLastPingByIP:  make(map[string]time.Time),
-		demoPingOverrides: make(map[string]collector.TailmeshPingResult),
+		col:                col,
+		opts:               opts,
+		staticAllowedHosts: buildAllowedHostSet(opts.AllowedHosts),
+		demoLastPingByIP:   make(map[string]time.Time),
+		demoPingOverrides:  make(map[string]collector.TailmeshPingResult),
 	}
 
 	mux := http.NewServeMux()
@@ -90,7 +96,7 @@ func New(col *collector.Collector, opts Options) (*Server, error) {
 	mux.HandleFunc("/api/", s.handleUnknownAPI)
 	mux.HandleFunc("/", s.handleStatic)
 
-	s.handler = s.withSecurityHeaders(mux)
+	s.handler = s.withSecurityHeaders(s.withHostValidation(mux))
 	return s, nil
 }
 

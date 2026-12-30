@@ -2,12 +2,15 @@ package main
 
 import (
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hardiksethi22/tailmesh/internal/brand"
+	"tailscale.com/ipn/ipnstate"
 )
 
 func captureOutput(t *testing.T, fn func() int) (int, string, string) {
@@ -149,5 +152,44 @@ func TestRunSubcommandHelp(t *testing.T) {
 				t.Fatalf("%s --help stderr = %q, want substring %q", tc.cmd, stderr, tc.wantStr)
 			}
 		})
+	}
+}
+
+func TestStringSliceFlagOverridesEnv(t *testing.T) {
+	f := &stringSliceFlag{values: []string{"env.example"}}
+	if err := f.Set("one.example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Set(" two.example "); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"one.example", "two.example"}
+	if !slices.Equal(f.values, want) {
+		t.Fatalf("got %v, want %v", f.values, want)
+	}
+}
+
+func TestTSNetAllowedHosts(t *testing.T) {
+	st := &ipnstate.Status{
+		TailscaleIPs: []netip.Addr{
+			netip.MustParseAddr("100.64.0.42"),
+			netip.MustParseAddr("fd7a:115c:a1e0::42"),
+		},
+		Self: &ipnstate.PeerStatus{
+			DNSName: "tailmesh.example.ts.net.",
+		},
+	}
+	got := tsnetAllowedHosts("tailmesh", st, []string{"tailmesh-alt.example.ts.net"})
+	for _, want := range []string{
+		"tailmesh",
+		"tailmesh.example.ts.net",
+		"tailmesh-alt.example.ts.net",
+		"tailmesh-alt",
+		"100.64.0.42",
+		"fd7a:115c:a1e0::42",
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("tsnetAllowedHosts missing %q in %v", want, got)
+		}
 	}
 }

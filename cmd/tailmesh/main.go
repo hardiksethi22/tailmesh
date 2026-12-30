@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -75,6 +76,8 @@ func runServe(args []string) int {
 	tsnetHostname := fs.String("tsnet-hostname", brand.BinaryName, "MagicDNS hostname when --tsnet is enabled")
 	tsnetDir := fs.String("tsnet-dir", defaultTSNetDir(), "State directory when --tsnet is enabled")
 	tsnetTLS := fs.Bool("tsnet-tls", false, "Serve HTTPS on :443 via Tailscale TLS when --tsnet is enabled")
+	allowedHostsFlag := &stringSliceFlag{values: cfg.AllowedHosts}
+	fs.Var(allowedHostsFlag, "allowed-host", "Additional allowed Host header value (repeatable; env: TAILMESH_ALLOWED_HOSTS)")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -99,9 +102,43 @@ func runServe(args []string) int {
 		col = collector.New(lc, cc, cfg)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var (
+		ln               net.Listener
+		tsNode           *tsnet.Server
+		allowedHostsFunc func() []string
+	)
+	if *useTSNet {
+		tsNode = &tsnet.Server{
+			Hostname: strings.TrimSpace(*tsnetHostname),
+			Dir:      *tsnetDir,
+		}
+		defer tsNode.Close()
+		var err error
+		if *tsnetTLS {
+			ln, err = tsNode.ListenTLS("tcp", ":443")
+		} else {
+			ln, err = tsNode.Listen("tcp", ":80")
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tsnet listen error: %v\n", err)
+			return 1
+		}
+		tsLC, err := tsNode.LocalClient()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "tsnet local client error: %v\n", err)
+			return 1
+		}
+		allowedHostsFunc = cachedTSNetAllowedHosts(tsNode, tsLC)
+	}
+
 	srv, err := server.New(col, server.Options{
-		Demo:   *demo,
-		Redact: *redactMode,
+		Demo:             *demo,
+		Redact:           *redactMode,
+		AllowedHosts:     allowedHostsFlag.values,
+		AllowedHostsFunc: allowedHostsFunc,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "server init error: %v\n", err)
@@ -114,28 +151,7 @@ func runServe(args []string) int {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
-	var (
-		ln     net.Listener
-		tsNode *tsnet.Server
-	)
 	if *useTSNet {
-		tsNode = &tsnet.Server{
-			Hostname: strings.TrimSpace(*tsnetHostname),
-			Dir:      *tsnetDir,
-		}
-		defer tsNode.Close()
-		if *tsnetTLS {
-			ln, err = tsNode.ListenTLS("tcp", ":443")
-		} else {
-			ln, err = tsNode.Listen("tcp", ":80")
-		}
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "tsnet listen error: %v\n", err)
-			return 1
-		}
 		scheme := "http"
 		if *tsnetTLS {
 			scheme = "https"
@@ -277,4 +293,88 @@ func defaultTSNetDir() string {
 		return "." + brand.BinaryName + "-tsnet"
 	}
 	return filepath.Join(dir, brand.BinaryName+"-tsnet")
+}
+
+type stringSliceFlag struct {
+	values []string
+	set    bool
+}
+
+func (f *stringSliceFlag) String() string {
+	return strings.Join(f.values, ",")
+}
+
+func (f *stringSliceFlag) Set(val string) error {
+	if !f.set {
+		f.values = nil
+		f.set = true
+	}
+	if t := strings.TrimSpace(val); t != "" {
+		f.values = append(f.values, t)
+	}
+	return nil
+}
+
+func tsnetAllowedHosts(hostname string, status *ipnstate.Status, certDomains []string) []string {
+	var hosts []string
+	add := func(h string) {
+		if t := strings.TrimSpace(h); t != "" {
+			hosts = append(hosts, t)
+		}
+	}
+	add(hostname)
+	for _, d := range certDomains {
+		add(d)
+		if short, _, ok := strings.Cut(strings.TrimSuffix(d, "."), "."); ok {
+			add(short)
+		}
+	}
+	if status != nil {
+		for _, ip := range status.TailscaleIPs {
+			add(ip.String())
+		}
+		if status.Self != nil {
+			for _, ip := range status.Self.TailscaleIPs {
+				add(ip.String())
+			}
+			if dns := strings.TrimSuffix(status.Self.DNSName, "."); dns != "" {
+				add(dns)
+				if short, _, ok := strings.Cut(dns, "."); ok {
+					add(short)
+				}
+			}
+		}
+	}
+	return hosts
+}
+
+func cachedTSNetAllowedHosts(tsNode *tsnet.Server, lc *local.Client) func() []string {
+	var (
+		mu      sync.Mutex
+		cached  []string
+		expires time.Time
+	)
+	return func() []string {
+		now := time.Now()
+		mu.Lock()
+		if now.Before(expires) && len(cached) > 0 {
+			out := append([]string(nil), cached...)
+			mu.Unlock()
+			return out
+		}
+		mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		status, _ := lc.StatusWithoutPeers(ctx)
+		hosts := tsnetAllowedHosts(tsNode.Hostname, status, tsNode.CertDomains())
+
+		mu.Lock()
+		cached = hosts
+		if status != nil {
+			expires = now.Add(5 * time.Second)
+		}
+		mu.Unlock()
+		return hosts
+	}
 }
