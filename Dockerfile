@@ -1,5 +1,5 @@
 # Stage 1: build embedded frontend (zero external CDN requests)
-FROM node:22-alpine AS web-builder
+FROM node:26-alpine AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
