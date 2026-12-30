@@ -12,7 +12,7 @@ export const HEADER_H = 26;
 export const COL_GAP = 148;
 export const SUB_COL_GAP = 40;
 export const ROW_GAP = 44;
-export const V_ROW_GAP = 32;
+export const V_ROW_GAP = 40;
 export const V_BAND_GAP = 40;
 const HEADER_GAP = 14;
 const LABEL_HALF_H = 11;
@@ -483,13 +483,25 @@ export function layoutMesh(input: MeshLayoutInput): MeshLayout {
       ];
     } else if (w.route === 'channel') {
       const dir = b.x > a.x ? 1 : -1;
-      const run = COL_GAP * 0.62;
+      const gapNextTo = (card: MeshCard, sideDir: number): number => {
+        const edgeX = sideDir > 0 ? card.x + CARD_W : card.x;
+        let minGap = COL_GAP;
+        for (const other of cards) {
+          if (other.col !== card.col + sideDir) continue;
+          const otherEdgeX = sideDir > 0 ? other.x : other.x + CARD_W;
+          const d = Math.abs(otherEdgeX - edgeX);
+          if (d < minGap) minGap = d;
+        }
+        return minGap;
+      };
+      const sRun = gapNextTo(w.s, dir) * 0.92;
+      const tRun = gapNextTo(w.t, -dir) * 0.92;
       const cy = w.channelY;
-      const p1 = { x: a.x + dir * run, y: cy };
-      const p2 = { x: b.x - dir * run, y: cy };
-      const s1: PathSegment = { kind: 'cubic', from: a, c1: { x: a.x + (dir * run) / 2, y: a.y }, c2: { x: a.x + (dir * run) / 2, y: cy }, to: p1 };
+      const p1 = { x: a.x + dir * sRun, y: cy };
+      const p2 = { x: b.x - dir * tRun, y: cy };
+      const s1: PathSegment = { kind: 'cubic', from: a, c1: { x: a.x + dir * sRun * 0.65, y: a.y }, c2: { x: a.x + dir * sRun * 0.65, y: cy }, to: p1 };
       const s2: PathSegment = { kind: 'line', from: p1, to: p2 };
-      const s3: PathSegment = { kind: 'cubic', from: p2, c1: { x: b.x - (dir * run) / 2, y: cy }, c2: { x: b.x - (dir * run) / 2, y: b.y }, to: b };
+      const s3: PathSegment = { kind: 'cubic', from: p2, c1: { x: b.x - dir * tRun * 0.65, y: cy }, c2: { x: b.x - dir * tRun * 0.65, y: b.y }, to: b };
       w.segments = [s1, s2, s3];
       const midX = (p1.x + p2.x) / 2;
       const spots: Point[] = [];
