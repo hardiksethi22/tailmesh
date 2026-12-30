@@ -14,6 +14,7 @@ class FakeEventSource {
   constructor(public url: string) {
     queueMicrotask(() => this.onopen?.());
   }
+  addEventListener() {}
   close() {}
 }
 
