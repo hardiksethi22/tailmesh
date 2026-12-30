@@ -14,6 +14,7 @@ export interface PeerNodeData extends Record<string, unknown> {
   isSelected: boolean;
   dimmed: boolean;
   onSelect: (peer: TailmeshPeer) => void;
+  onHoverChange?: (peerId: string | null) => void;
 }
 
 export interface SubnetNodeData extends Record<string, unknown> {
@@ -23,6 +24,7 @@ export interface SubnetNodeData extends Record<string, unknown> {
 
 export interface ZoneHeaderData extends Record<string, unknown> {
   title: string;
+  width: number;
   online: number;
   total: number;
   toneClass: string;
@@ -32,6 +34,9 @@ export interface MeshEdgeData extends Record<string, unknown> {
   meshEdge: TailmeshEdge;
   path: string;
   label?: MeshEdgeLabel;
+  intraZone?: boolean;
+  focused?: boolean;
+  quietMode?: boolean;
   moved?: boolean;
   dimmed: boolean;
   dragActive?: boolean;

@@ -104,8 +104,9 @@ export function buildGraphNodes(params: {
   applyOffset: (id: string, base: { x: number; y: number }) => { x: number; y: number };
   wasJustDragged: () => boolean;
   onSelectPeer: (peer: TailmeshPeer) => void;
+  onHoverChange?: (peerId: string | null) => void;
 }): AnyGraphNode[] {
-  const { layout, originId, selectedPeerId, exposuresByPeerId, applyOffset, wasJustDragged, onSelectPeer } = params;
+  const { layout, originId, selectedPeerId, exposuresByPeerId, applyOffset, wasJustDragged, onSelectPeer, onHoverChange } = params;
   const rfNodes: AnyGraphNode[] = [];
 
   for (const h of layout.headers) {
@@ -113,12 +114,13 @@ export function buildGraphNodes(params: {
       id: h.id,
       type: 'tailmeshZoneHeader',
       position: { x: h.x, y: h.y },
-      measured: HEADER_SIZE,
+      measured: { width: h.width, height: HEADER_SIZE.height },
       draggable: false,
       selectable: false,
       focusable: false,
       data: {
         title: ZONE_META[h.zone].title,
+        width: h.width,
         online: h.online,
         total: h.total,
         toneClass: ZONE_META[h.zone].toneClass,
@@ -145,6 +147,7 @@ export function buildGraphNodes(params: {
             if (wasJustDragged()) return;
             onSelectPeer(peer);
           },
+          onHoverChange,
         },
       });
     } else if (c.subnet) {
@@ -184,23 +187,28 @@ export function buildGraphEdges(params: {
   draggingId: string | null;
   movedIds: Set<string>;
   selectedEdgeId: string | null;
+  quietMode: boolean;
   onSelectEdge: (edge: TailmeshEdge) => void;
 }): Edge<MeshEdgeData>[] {
-  const { layout, draggingId, movedIds, selectedEdgeId, onSelectEdge } = params;
+  const { layout, draggingId, movedIds, selectedEdgeId, quietMode, onSelectEdge } = params;
   const rfEdges: Edge<MeshEdgeData>[] = layout.edges.map((e) => {
     const isDragConnected =
       Boolean(draggingId) && (e.edge.sourcePeerId === draggingId || e.edge.targetPeerId === draggingId);
     const dimmed = draggingId ? !isDragConnected : e.dimmed;
+    const focused = selectedEdgeId === e.id || isDragConnected || e.focused;
     return {
       id: e.id,
       source: e.edge.sourcePeerId,
       target: e.edge.targetPeerId,
       type: 'tailmeshEdge',
-      zIndex: selectedEdgeId === e.id || isDragConnected ? 2 : dimmed ? 0 : 1,
+      zIndex: focused ? 2 : dimmed ? 0 : e.intraZone ? 0 : 1,
       data: {
         meshEdge: e.edge,
         path: e.path,
         label: e.label,
+        intraZone: e.intraZone,
+        focused,
+        quietMode,
         moved:
           isDragConnected ||
           movedIds.has(e.edge.sourcePeerId) ||

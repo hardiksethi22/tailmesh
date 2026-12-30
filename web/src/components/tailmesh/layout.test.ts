@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getStaticDemoSnapshot } from '../../utils/staticDemo';
 import { canvasAspectRatio, compactEdgeLabel, edgeLabelHalfWidth, emptyBounds, includeRect } from './graphLayout';
-import { CARD_W, layoutMesh, pointOnSegment, segmentsToPath } from './meshLayout';
+import { CARD_H, CARD_W, SUB_COL_GAP, layoutMesh, pointOnSegment, segmentsToPath } from './meshLayout';
 import {
   orderByBarycenter,
   placeEdgeLabels,
@@ -83,6 +83,41 @@ describe('meshLayout', () => {
     const xs = new Set(vertical.cards.map((c) => c.x));
     expect(xs.size).toBe(1);
     expect(CARD_W).toBeGreaterThan(0);
+  });
+
+  it('packs zones with >=5 peers into two non-overlapping sub-columns with spanning header', () => {
+    const base = getStaticDemoSnapshot().peers[0];
+    const peers = Array.from({ length: 7 }, (_, i) => ({
+      ...base,
+      id: `client-${i}`,
+      nodeId: `node-${i}`,
+      hostName: `client-${i}`,
+      tailscaleIp: `100.64.0.${10 + i}`,
+      zone: 'admin' as const,
+      online: i < 5,
+    }));
+    const layout = layoutMesh({
+      peers,
+      subnetZones: [],
+      edges: [],
+      vertical: false,
+      showSubnetZones: false,
+      showAclPorts: false,
+      showBlocked: false,
+    });
+
+    const cols = new Set(layout.cards.map((c) => c.x));
+    expect(cols.size).toBe(2);
+    expect(layout.headers[0].width).toBe(2 * CARD_W + SUB_COL_GAP);
+    for (let i = 0; i < layout.cards.length; i++) {
+      for (let j = i + 1; j < layout.cards.length; j++) {
+        const a = layout.cards[i];
+        const b = layout.cards[j];
+        const overlapX = a.x < b.x + CARD_W && a.x + CARD_W > b.x;
+        const overlapY = a.y < b.y + CARD_H && a.y + CARD_H > b.y;
+        expect(overlapX && overlapY).toBe(false);
+      }
+    }
   });
 });
 

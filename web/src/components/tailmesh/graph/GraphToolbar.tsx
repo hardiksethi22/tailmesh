@@ -1,11 +1,12 @@
 import React from 'react';
-import { ArrowLeft, Expand, Globe, RotateCcw, ShieldQuestion, Waves } from 'lucide-react';
+import { ArrowLeft, Expand, Globe, Network, RotateCcw, Waves } from 'lucide-react';
 
 interface GraphToolbarProps {
   isFullscreen: boolean;
   staticCanvas: boolean;
   hasSelection: boolean;
   springEnabled: boolean;
+  showAllEdges: boolean;
   hasMoved: boolean;
   showSubnetZones: boolean;
   showAclPorts: boolean;
@@ -13,6 +14,7 @@ interface GraphToolbarProps {
   onExitFullscreen: () => void;
   onEnterFullscreen: () => void;
   onToggleSpring: () => void;
+  onToggleAllEdges: () => void;
   onResetLayout: () => void;
   onToggleSubnetZones?: () => void;
   onToggleAclPorts?: () => void;
@@ -24,6 +26,7 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
   staticCanvas,
   hasSelection,
   springEnabled,
+  showAllEdges,
   hasMoved,
   showSubnetZones,
   showAclPorts,
@@ -31,6 +34,7 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
   onExitFullscreen,
   onEnterFullscreen,
   onToggleSpring,
+  onToggleAllEdges,
   onResetLayout,
   onToggleSubnetZones,
   onToggleAclPorts,
@@ -61,28 +65,24 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
           }`}
         >
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-[2.5px] w-3.5 rounded bg-emerald-400" />
+            <span className="h-[2px] w-3 rounded bg-emerald-400" />
             Direct
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-[2.5px] w-3.5 border-t-2 border-dashed border-amber-400" />
+            <span className="h-[2px] w-3 border-t-2 border-dashed border-amber-400" />
             DERP
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-[2.5px] w-3.5 border-t-2 border-dashed border-rose-400" />
+            <span className="h-[2px] w-3 border-t-2 border-dashed border-rose-400" />
             Blocked
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-[2.5px] w-3.5 border-t-2 border-dotted border-amber-500" />
+            <span className="h-[2px] w-3 border-t-2 border-dotted border-amber-500" />
             Subnet
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldQuestion aria-hidden="true" className="h-3.5 w-3.5 text-amber-300" />
-            Conditional
-          </span>
-          <span className="pill-funnel inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold">
-            <Globe aria-hidden="true" className="h-3 w-3" />
-            Public Funnel
+          <span className="pill-funnel inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold">
+            <Globe aria-hidden="true" className="h-2.5 w-2.5" />
+            Funnel
           </span>
         </div>
       </div>
@@ -90,11 +90,23 @@ export const GraphToolbar: React.FC<GraphToolbarProps> = ({
       <div className="flex items-center gap-1.5 shrink-0">
         <span className="hidden text-xs ink-3 xl:inline mr-1">
           {hasSelection
-            ? 'Showing selected links · click canvas or Esc for all'
-            : 'Drag nodes or click to trace links'}
+            ? 'Showing selected links · click canvas or Esc to reset'
+            : 'Hover or click a node to trace links'}
         </span>
         {!staticCanvas && (
           <>
+            <button
+              type="button"
+              aria-pressed={showAllEdges}
+              onClick={onToggleAllEdges}
+              title="Toggle between calm view (cross-zone & issues) and all peer-to-peer links"
+              className={`inline-flex min-h-[40px] sm:min-h-[30px] items-center gap-1.5 rounded-full px-3.5 sm:px-3 py-1 text-xs font-medium cursor-pointer shrink-0 transition-[background-color,border-color,color,transform] duration-150 ease-[var(--ease-out)] ${
+                showAllEdges ? 'liquid-pill ink-1' : 'surface-chip pressable ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:ink-1'
+              }`}
+            >
+              <Network className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span>{showAllEdges ? 'All links' : 'Key links'}</span>
+            </button>
             <button
               type="button"
               aria-pressed={springEnabled}

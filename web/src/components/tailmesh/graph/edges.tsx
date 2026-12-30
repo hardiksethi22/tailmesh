@@ -29,6 +29,9 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
   const isDerp = meshEdge.connectionType === 'derp';
   const verification = resolveEdgeVerification(meshEdge);
   const label = data.label;
+  const isFocused = Boolean(data.isSelected || data.dragActive || data.focused);
+  const isQuiet = Boolean(data.quietMode);
+  const isAmbient = Boolean(data.intraZone) && !isBlocked && !isSubnet && verification !== 'drift';
 
   let renderPath = data.path;
   let labelX = label?.x ?? 0;
@@ -50,13 +53,13 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
   }
 
   const stroke = isBlocked
-    ? '#fb7185'
+    ? '#f43f5e'
     : verification === 'drift'
       ? '#f59e0b'
       : isSubnet
-        ? '#e5b95c'
+        ? '#d4a64a'
         : isDerp
-          ? '#fbbf24'
+          ? '#eab308'
           : '#34d399';
   const markerKey = isBlocked
     ? 'tm-arrow-blocked'
@@ -65,7 +68,39 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
       : isDerp || verification === 'drift'
         ? 'tm-arrow-derp'
         : 'tm-arrow-direct';
-  const dash = isBlocked ? '5 4' : isDerp ? '6 4' : isSubnet ? '3 4' : undefined;
+  const dash = isBlocked ? '5 4' : isDerp ? '5 4' : isSubnet ? '3 4' : undefined;
+
+  let opacity = 0.65;
+  let strokeWidth = 1.4;
+  let showArrow = true;
+  if (isFocused) {
+    opacity = 0.96;
+    strokeWidth = 2.2;
+    showArrow = true;
+  } else if (data.dimmed) {
+    opacity = 0.06;
+    strokeWidth = 1;
+    showArrow = false;
+  } else if (isBlocked || verification === 'drift') {
+    opacity = 0.88;
+    strokeWidth = 1.8;
+    showArrow = true;
+  } else if (isQuiet) {
+    if (isAmbient) {
+      opacity = 0.07;
+      strokeWidth = 1;
+      showArrow = false;
+    } else if (isSubnet) {
+      opacity = 0.52;
+      strokeWidth = 1.4;
+      showArrow = false;
+    } else {
+      opacity = 0.28;
+      strokeWidth = 1.25;
+      showArrow = false;
+    }
+  }
+
   const fullLabel = privacy.redactText(meshEdge.label);
   const chipText = label ? privacy.redactText(label.text) : '';
   const chipName = fullLabel.includes(chipText) ? fullLabel : `${chipText} (${fullLabel})`;
@@ -76,14 +111,14 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
       <BaseEdge
         id={id}
         path={renderPath}
-        markerEnd={`url(#${markerKey})`}
+        markerEnd={showArrow ? `url(#${markerKey})` : undefined}
         interactionWidth={14}
         style={{
           stroke,
-          strokeWidth: data.isSelected || data.dragActive ? 3 : 2,
+          strokeWidth,
           strokeDasharray: dash,
-          opacity: data.dimmed ? 0.14 : data.isSelected || data.dragActive ? 1 : 0.85,
-          transition: 'opacity 140ms var(--ease-out)',
+          opacity,
+          transition: 'opacity 150ms var(--ease-out), stroke-width 150ms var(--ease-out)',
         }}
       />
       {label && (
@@ -102,7 +137,7 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
               transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
               pointerEvents: 'all',
             }}
-            className={`mesh-chip nodrag nopan inline-flex h-6 items-center whitespace-nowrap rounded-full border px-2.5 font-mono text-[11px] font-medium shadow-sm cursor-pointer transition-[border-color,background-color] duration-150 ease-[var(--ease-out)] ${
+            className={`mesh-chip nodrag nopan inline-flex h-[22px] items-center whitespace-nowrap rounded-full border px-2 font-mono text-[10.5px] font-medium shadow-sm cursor-pointer transition-[border-color,background-color] duration-150 ease-[var(--ease-out)] ${
               isBlocked
                 ? 'pill-err'
                 : isDerp || verification === 'drift'
@@ -110,12 +145,12 @@ const TailmeshEdgeRenderer: React.FC<EdgeProps<Edge<MeshEdgeData>>> = ({
                   : 'edge-label-pill [@media(hover:hover)_and_(pointer:fine)]:hover:border-[var(--surface-border-strong)]'
             } ${data.isSelected ? 'ring-2 ring-[var(--focus-ring)]' : ''}`}
           >
-            {isBlocked && <ShieldOff aria-hidden="true" className="mr-1 h-3 w-3" />}
+            {isBlocked && <ShieldOff aria-hidden="true" className="mr-1 h-2.5 w-2.5" />}
             {!isBlocked && meshEdge.ruleType === 'grant' && (
-              <Shield aria-hidden="true" className="mr-1 h-3 w-3 text-emerald-300" />
+              <Shield aria-hidden="true" className="mr-1 h-2.5 w-2.5 text-emerald-300" />
             )}
             {chipText}
-            {meshEdge.conditional && <ShieldQuestion aria-hidden="true" className="ml-1 h-3 w-3 text-amber-300" />}
+            {meshEdge.conditional && <ShieldQuestion aria-hidden="true" className="ml-1 h-2.5 w-2.5 text-amber-300" />}
           </button>
         </EdgeLabelRenderer>
       )}

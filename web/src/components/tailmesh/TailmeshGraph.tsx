@@ -45,6 +45,8 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [springEnabled, setSpringEnabled] = useState(true);
+  const [showAllEdges, setShowAllEdges] = useState(false);
+  const [hoveredPeerId, setHoveredPeerId] = useState<string | null>(null);
   const flowContainerRef = useRef<HTMLDivElement | null>(null);
   const fsHistoryRef = useRef(false);
 
@@ -95,6 +97,7 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
   }, [isFullscreen]);
 
   const verticalLayout = isNarrow;
+  const activeFocusPeerId = selectedPeerId ?? hoveredPeerId;
   const layout = useMemo(
     () =>
       layoutMesh({
@@ -106,7 +109,8 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
         showSubnetZones,
         showAclPorts,
         showBlocked: showBlockedBoundaries,
-        focusPeerId: selectedPeerId,
+        showAllEdges,
+        focusPeerId: activeFocusPeerId,
         focusEdgeId: selectedEdgeId,
       }),
     [
@@ -118,7 +122,8 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
       showSubnetZones,
       showAclPorts,
       showBlockedBoundaries,
-      selectedPeerId,
+      showAllEdges,
+      activeFocusPeerId,
       selectedEdgeId,
     ],
   );
@@ -184,6 +189,7 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
         applyOffset,
         wasJustDragged,
         onSelectPeer,
+        onHoverChange: setHoveredPeerId,
       }),
     [layout, originId, selectedPeerId, exposuresByPeerId, applyOffset, wasJustDragged, onSelectPeer],
   );
@@ -205,8 +211,16 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
   }, [derivedNodes, springLayoutKey, setRfNodes]);
 
   const edges = useMemo(
-    () => buildGraphEdges({ layout, draggingId, movedIds, selectedEdgeId, onSelectEdge }),
-    [layout, draggingId, movedIds, selectedEdgeId, onSelectEdge],
+    () =>
+      buildGraphEdges({
+        layout,
+        draggingId,
+        movedIds,
+        selectedEdgeId,
+        quietMode: !showAllEdges,
+        onSelectEdge,
+      }),
+    [layout, draggingId, movedIds, selectedEdgeId, showAllEdges, onSelectEdge],
   );
 
   const handleEdgeClick = useCallback<EdgeMouseHandler<Edge<MeshEdgeData>>>(
@@ -263,6 +277,7 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
         staticCanvas={staticCanvas}
         hasSelection={Boolean(selectedPeerId || selectedEdgeId)}
         springEnabled={springEnabled}
+        showAllEdges={showAllEdges}
         hasMoved={hasMoved}
         showSubnetZones={showSubnetZones}
         showAclPorts={showAclPorts}
@@ -270,6 +285,7 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
         onExitFullscreen={() => setIsFullscreen(false)}
         onEnterFullscreen={() => setIsFullscreen(true)}
         onToggleSpring={() => setSpringEnabled((v) => !v)}
+        onToggleAllEdges={() => setShowAllEdges((v) => !v)}
         onResetLayout={resetLayout}
         onToggleSubnetZones={onToggleSubnetZones}
         onToggleAclPorts={onToggleAclPorts}
@@ -291,12 +307,12 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
           <defs>
             {[
               { id: 'tm-arrow-direct', fill: '#34d399' },
-              { id: 'tm-arrow-derp', fill: '#fbbf24' },
-              { id: 'tm-arrow-blocked', fill: '#fb7185' },
-              { id: 'tm-arrow-subnet', fill: '#e5b95c' },
+              { id: 'tm-arrow-derp', fill: '#eab308' },
+              { id: 'tm-arrow-blocked', fill: '#f43f5e' },
+              { id: 'tm-arrow-subnet', fill: '#d4a64a' },
             ].map((m) => (
-              <marker key={m.id} id={m.id} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={m.fill} />
+              <marker key={m.id} id={m.id} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+                <path d="M 1.5 2 L 8.5 5 L 1.5 8 z" fill={m.fill} />
               </marker>
             ))}
           </defs>
@@ -337,7 +353,7 @@ export const TailmeshGraph: React.FC<TailmeshGraphProps> = ({
             panToFocus={!staticCanvas}
             containerRef={flowContainerRef}
           />
-          <Background color="rgba(255,255,255,0.06)" gap={24} size={1} />
+          <Background color="rgba(255,255,255,0.045)" gap={28} size={1} />
           {!staticCanvas && <Controls showInteractive={false} />}
         </ReactFlow>
       </div>
