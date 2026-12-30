@@ -310,6 +310,7 @@ export function buildPrivacyRedactor(snapshot: TailmeshSnapshot | null): Privacy
     pathSeq += 1;
     const alias = `/app-${String(pathSeq).padStart(2, '0')}`;
     exposurePathReplacements.set(clean, alias);
+    tokenReplacements.set(clean, alias);
     return alias;
   };
 
