@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -176,6 +177,9 @@ func runServe(args []string) int {
 			fmt.Fprintf(os.Stderr, "listen %s: %v\n", *listenAddr, err)
 			return 1
 		}
+		if warn := nonLoopbackListenWarning(*listenAddr, ln.Addr().String()); warn != "" {
+			fmt.Fprintln(os.Stderr, warn)
+		}
 		fmt.Fprintf(os.Stderr, "%s %s listening at http://%s/ (read-only, demo=%t)\n",
 			brand.DisplayName, brand.Version, ln.Addr().String(), *demo)
 	}
@@ -305,6 +309,34 @@ func defaultTSNetDir() string {
 		return "." + brand.BinaryName + "-tsnet"
 	}
 	return filepath.Join(dir, brand.BinaryName+"-tsnet")
+}
+
+func isLoopbackListenAddr(addr string) bool {
+	trimmed := strings.TrimSpace(addr)
+	if trimmed == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return false
+	}
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().IsLoopback()
+	}
+	clean := strings.ToLower(strings.TrimSuffix(host, "."))
+	return clean == "localhost"
+}
+
+func nonLoopbackListenWarning(configuredAddr, boundAddr string) string {
+	if isLoopbackListenAddr(configuredAddr) && isLoopbackListenAddr(boundAddr) {
+		return ""
+	}
+	return fmt.Sprintf("WARNING: %s is listening on non-loopback address %s (configured %q) without built-in authentication. Prefer 127.0.0.1, --tsnet, or a tailnet-only reverse proxy (for example tailscale serve), and set --allowed-host only for trusted hostnames.",
+		brand.BinaryName, boundAddr, configuredAddr)
 }
 
 type stringSliceFlag struct {

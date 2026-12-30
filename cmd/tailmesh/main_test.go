@@ -193,3 +193,48 @@ func TestTSNetAllowedHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestIsLoopbackListenAddrAndWarning(t *testing.T) {
+	loopback := []string{
+		"127.0.0.1:8080",
+		"127.0.0.2:8080",
+		"[::1]:8080",
+		"localhost:8080",
+		"LOCALHOST:8080",
+		"localhost.:8080",
+	}
+	for _, addr := range loopback {
+		if !isLoopbackListenAddr(addr) {
+			t.Errorf("isLoopbackListenAddr(%q) = false, want true", addr)
+		}
+		if w := nonLoopbackListenWarning(addr, addr); w != "" {
+			t.Errorf("nonLoopbackListenWarning(%q) = %q, want empty", addr, w)
+		}
+	}
+
+	nonLoopback := []string{
+		":8080",
+		"0.0.0.0:8080",
+		"[::]:8080",
+		"10.0.0.5:8080",
+		"100.64.0.1:8080",
+		"192.168.1.10:8080",
+		"example.com:8080",
+		"localhost.evil.com:8080",
+		"",
+	}
+	for _, addr := range nonLoopback {
+		if isLoopbackListenAddr(addr) {
+			t.Errorf("isLoopbackListenAddr(%q) = true, want false", addr)
+		}
+		w := nonLoopbackListenWarning(addr, addr)
+		if !strings.Contains(w, "WARNING:") || !strings.Contains(w, "non-loopback") {
+			t.Errorf("nonLoopbackListenWarning(%q) = %q, want loud WARNING mentioning non-loopback", addr, w)
+		}
+	}
+
+	// Configured hostname non-loopback or resolved address non-loopback should warn.
+	if w := nonLoopbackListenWarning("localhost:8080", "192.168.1.2:8080"); !strings.Contains(w, "WARNING:") {
+		t.Errorf("expected warning when resolved addr is non-loopback, got %q", w)
+	}
+}
