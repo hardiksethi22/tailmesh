@@ -53,6 +53,7 @@ type rawNodeAttrEntry struct {
 type rawPolicy struct {
 	Groups            map[string][]string   `json:"groups"`
 	Hosts             map[string]string     `json:"hosts"`
+	IPSets            map[string][]string   `json:"ipsets"`
 	TagOwners         map[string][]string   `json:"tagOwners"`
 	ACLs              []rawACLEntry         `json:"acls"`
 	Grants            []rawGrantEntry       `json:"grants"`
@@ -510,6 +511,9 @@ func unmodeledSelectorReason(raw string) string {
 	}
 	if strings.HasPrefix(sel, "cap:") {
 		return fmt.Sprintf("unmodeled capability selector %q", sel)
+	}
+	if strings.HasPrefix(sel, "ipset:") {
+		return fmt.Sprintf("unmodeled ipset selector %q", sel)
 	}
 	return ""
 }
