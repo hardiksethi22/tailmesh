@@ -166,6 +166,10 @@ func (s *Server) loadSnapshot(ctx context.Context, force, redactResp bool) (coll
 		return collector.TailmeshSnapshot{}, err
 	}
 	if s.opts.Redact || redactResp {
+		if snap.PolicySummary.Error != "" {
+			s.logf("policy error (redacted from response): %s", snap.PolicySummary.Error)
+			snap.PolicySummary.Error = "policy could not be loaded or parsed"
+		}
 		if redacted := redact.RedactSnapshot(&snap); redacted != nil {
 			return *redacted, nil
 		}
@@ -181,7 +185,8 @@ func (s *Server) handleTailmesh(w http.ResponseWriter, r *http.Request) {
 	redactResp := r.URL.Query().Get("redact") == "1"
 	snap, err := s.loadSnapshot(r.Context(), force, redactResp)
 	if err != nil {
-		writeJSONError(w, http.StatusBadGateway, err.Error())
+		s.logf("snapshot error: %v", err)
+		writeJSONError(w, http.StatusBadGateway, "failed to collect tailnet snapshot")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -264,24 +269,33 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, collector.ErrInvalidPingIP):
-			writeJSONError(w, http.StatusBadRequest, err.Error())
+			writeJSONError(w, http.StatusBadRequest, "invalid target IP address")
 		case errors.Is(err, collector.ErrUnknownPeerIP):
-			writeJSONError(w, http.StatusForbidden, err.Error())
+			writeJSONError(w, http.StatusForbidden, "target IP does not belong to a known peer")
 		case errors.Is(err, collector.ErrPingRateLimited):
-			writeJSONError(w, http.StatusTooManyRequests, err.Error())
+			writeJSONError(w, http.StatusTooManyRequests, "ping rate limited; retry after cooldown")
 		default:
-			writeJSONError(w, http.StatusBadGateway, err.Error())
+			s.logf("ping error: %v", err)
+			writeJSONError(w, http.StatusBadGateway, "ping request failed")
 		}
 		return
 	}
 
-	if s.opts.Redact {
+	redactResp := s.opts.Redact || r.URL.Query().Get("redact") == "1"
+	if redactResp {
 		rd := redact.New()
 		res.TargetIP = rd.IP(res.TargetIP)
 		res.Endpoint = rd.Endpoint(res.Endpoint)
 		res.Relay = rd.DERP(res.Relay)
-		res.RawOutput = rd.RedactText(res.RawOutput)
-		res.Error = rd.RedactText(res.Error)
+		if res.Error != "" {
+			if res.Error != "demo peer is offline" {
+				s.logf("ping result error (redacted from response): %s", res.Error)
+				res.Error = "ping failed"
+			}
+			res.RawOutput = ""
+		} else if res.RawOutput != "" {
+			res.RawOutput = redactedPingSummary(res)
+		}
 		for i := range res.Samples {
 			res.Samples[i].Via = rd.RedactText(res.Samples[i].Via)
 		}
@@ -516,6 +530,23 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func redactedPingSummary(res collector.TailmeshPingResult) string {
+	if !res.Reachable {
+		return ""
+	}
+	if res.ConnectionType == "local" {
+		return fmt.Sprintf("%s is local Tailscale IP", res.TargetIP)
+	}
+	via := res.Endpoint
+	if res.Relay != "" {
+		via = fmt.Sprintf("DERP(%s)", res.Relay)
+	}
+	if res.LatencyMs != nil {
+		return fmt.Sprintf("pong from %s via %s in %.1fms", res.TargetIP, via, *res.LatencyMs)
+	}
+	return fmt.Sprintf("pong from %s via %s", res.TargetIP, via)
 }
 
 func snapshotSignature(snap collector.TailmeshSnapshot) string {
