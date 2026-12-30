@@ -14,18 +14,18 @@ Single-binary, strictly read-only Tailscale topology visualizer, ACL/Grants reac
 ### Go Install
 
 ```bash
-go install github.com/hardiksethi22/tailmesh/cmd/tailmesh@v0.1.0
+go install github.com/hardiksethi22/tailmesh/cmd/tailmesh@v0.1.1
 ```
 
 ### Prebuilt Binaries
 
-Download static `CGO_ENABLED=0` archives (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/hardiksethi22/tailmesh/releases/tag/v0.1.0).
+Download static `CGO_ENABLED=0` archives (`linux/amd64`, `linux/arm64`, `darwin/amd64`, `darwin/arm64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/hardiksethi22/tailmesh/releases/tag/v0.1.1).
 
 ```bash
-curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.1.0/tailmesh_0.1.0_linux_amd64.tar.gz
-curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.1.0/SHA256SUMS.txt
+curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.1.1/tailmesh_0.1.1_linux_amd64.tar.gz
+curl -fsSLO https://github.com/hardiksethi22/tailmesh/releases/download/v0.1.1/SHA256SUMS.txt
 sha256sum --ignore-missing -c SHA256SUMS.txt
-tar -xzf tailmesh_0.1.0_linux_amd64.tar.gz
+tar -xzf tailmesh_0.1.1_linux_amd64.tar.gz
 ```
 
 ### Docker
@@ -35,7 +35,7 @@ Multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR with SBOM
 ```bash
 # Quick demo (no tailscaled socket required)
 docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  -p 127.0.0.1:8080:8080 ghcr.io/hardiksethi22/tailmesh:v0.1.0 serve --demo --listen 0.0.0.0:8080
+  -p 127.0.0.1:8080:8080 ghcr.io/hardiksethi22/tailmesh:v0.1.1 serve --demo --listen 0.0.0.0:8080
 
 # Live tailscaled via Docker Compose
 docker compose up -d

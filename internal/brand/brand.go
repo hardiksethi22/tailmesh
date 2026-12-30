@@ -7,5 +7,5 @@ const (
 	DisplayName = "Tailmesh"
 	ModulePath  = "github.com/hardiksethi22/tailmesh"
 	ImageSlug   = "ghcr.io/hardiksethi22/tailmesh"
-	Version     = "0.1.0"
+	Version     = "0.1.1"
 )
