@@ -90,6 +90,40 @@ func TestRedactTextPreservesPlaceholders(t *testing.T) {
 	}
 }
 
+func TestRedactTextNodePrefixDoesNotRewritePlaceholder(t *testing.T) {
+	r := New()
+	input := "00000000000000000 node.ts.net"
+	first := r.RedactText(input)
+	second := r.RedactText(first)
+	if first != second {
+		t.Fatalf("expected idempotent redaction:\nfirst:  %s\nsecond: %s", first, second)
+	}
+	if strings.Contains(first, "node-01-01") {
+		t.Fatalf("placeholder was rewritten recursively: %q", first)
+	}
+	// Invalid UTF-8 bytes must not panic replaceHostToken.
+	badUTF8 := "000.ts.net 0000\xe3000"
+	got1 := r.RedactText(badUTF8)
+	got2 := r.RedactText(got1)
+	if got1 != got2 {
+		t.Fatalf("invalid UTF-8 redaction not idempotent:\nfirst:  %q\nsecond: %q", got1, got2)
+	}
+	// Adjacent email-like text without separator must stay idempotent.
+	adj := "0@0.AA0@0.AA"
+	if a1, a2 := r.RedactText(adj), r.RedactText(r.RedactText(adj)); a1 != a2 {
+		t.Fatalf("adjacent email text not idempotent: %q vs %q", a1, a2)
+	}
+	// Invalid CIDR prefixes must not trigger infinite recursion via CIDR -> RedactText.
+	badCIDR := "2.8.1.0/41 999.999.999.999/99"
+	c1 := r.RedactText(badCIDR)
+	if strings.Contains(c1, "2.8.1.0") {
+		t.Fatalf("expected IP part of invalid CIDR to be redacted, got %q", c1)
+	}
+	if c2 := r.RedactText(c1); c1 != c2 {
+		t.Fatalf("invalid CIDR redaction not idempotent: %q vs %q", c1, c2)
+	}
+}
+
 func TestRedactNilSnapshot(t *testing.T) {
 	if got := RedactSnapshot(nil); got != nil {
 		t.Fatalf("expected nil, got %+v", got)

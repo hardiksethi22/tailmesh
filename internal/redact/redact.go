@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	emailRe    = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	emailRe    = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
 	tsDomainRe = regexp.MustCompile(`(?i)\b(?:[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?\.)+ts\.net\b`)
 	derpCallRe = regexp.MustCompile(`(?i)\bDERP\(([a-z0-9\-]+)\)`)
 	cidrRe     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}/\d{1,2}\b`)
@@ -707,10 +707,13 @@ func (r *Redactor) RedactText(input string) string {
 		return "DERP(" + r.DERP(sub[1]) + ")"
 	})
 	out = cidrRe.ReplaceAllStringFunc(out, func(m string) string {
-		if pfx, err := netip.ParsePrefix(m); err == nil {
-			if privateOut.Contains(pfx.Addr()) || testNet3.Contains(pfx.Addr()) {
-				return m
-			}
+		pfx, err := netip.ParsePrefix(m)
+		if err != nil {
+			// Invalid prefix (e.g. /41 or octet > 255): leave for ipv4Re so CIDR() never recurses back into RedactText.
+			return m
+		}
+		if privateOut.Contains(pfx.Addr()) || testNet3.Contains(pfx.Addr()) {
+			return m
 		}
 		return r.CIDR(m)
 	})
@@ -764,11 +767,68 @@ func (r *Redactor) RedactText(input string) string {
 
 	slices.SortFunc(hostPairs, func(a, b pair) int { return len(b.orig) - len(a.orig) })
 	for _, hp := range hostPairs {
-		re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(hp.orig) + `\b`)
-		out = re.ReplaceAllString(out, hp.alias)
+		out = replaceHostToken(out, hp.orig, hp.alias)
 	}
 
 	return out
+}
+
+func isHostTokenChar(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-'
+}
+
+func asciiLower(s string) string {
+	var b []byte
+	for i := range len(s) {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			if b == nil {
+				b = []byte(s)
+			}
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	if b == nil {
+		return s
+	}
+	return string(b)
+}
+
+// replaceHostToken performs case-insensitive (ASCII) replacement of old with repl only on
+// hostname-label boundaries (treating '-' as part of a token) so placeholders like
+// "node-01.example.ts.net" are never rewritten when a real host is named "node".
+// Using ASCII-only lowercasing guarantees byte indices match s for arbitrary UTF-8 input.
+func replaceHostToken(s, old, repl string) string {
+	if old == "" || len(s) < len(old) {
+		return s
+	}
+	lowerS := asciiLower(s)
+	lowerOld := asciiLower(old)
+	var b strings.Builder
+	idx := 0
+	for {
+		pos := strings.Index(lowerS[idx:], lowerOld)
+		if pos < 0 {
+			if idx == 0 {
+				return s
+			}
+			b.WriteString(s[idx:])
+			break
+		}
+		start := idx + pos
+		end := start + len(old)
+		leftOK := start == 0 || !isHostTokenChar(s[start-1])
+		rightOK := end == len(s) || !isHostTokenChar(s[end])
+		if leftOK && rightOK {
+			b.WriteString(s[idx:start])
+			b.WriteString(repl)
+			idx = end
+		} else {
+			b.WriteString(s[idx:end])
+			idx = end
+		}
+	}
+	return b.String()
 }
 
 func remapID(orig string, idMap map[string]string, fallback func(string) string) string {
