@@ -110,9 +110,9 @@ See [docs/configuration.md](docs/configuration.md) for every CLI flag, environme
 ## Security & Trust Model
 
 - **Strictly read-only:** Contains zero SSH libraries, zero Docker SDKs/sockets, zero direct `os/exec` imports in `cmd/` or `internal/` production code, and zero Tailscale mutation calls (`EditPrefs`, `SetServeConfig`, `Logout`, etc.). Enforced in CI by [internal/deps_isolation_test.go](internal/deps_isolation_test.go).
-- **Minimal HTTP surface:** Binds to `127.0.0.1:8080` by default and accepts only `GET`/`HEAD` plus a bounded, same-origin, peer-allowlisted, rate-limited `POST /api/ping`. All other mutating methods return `405 Method Not Allowed`.
+- **Minimal HTTP surface:** Binds to `127.0.0.1:8080` by default (warns loudly on non-loopback addresses), validates `Host` headers on every route (`421` otherwise), enforces Tailscale `WhoIs` auth under `--tsnet` (`403` when denied/unresolved; tagged nodes fail closed without `--allow-user`), sanitizes error responses while logging details server-side, caps concurrent SSE clients (`16`) and `?force=1` refresh rate (`2s`), and accepts only `GET`/`HEAD` plus a bounded, same-origin, peer-allowlisted, rate-limited `POST /api/ping`. All other mutating methods return `405 Method Not Allowed`.
 - **Zero external CDN:** Frontend assets and variable fonts (`Inter`, `JetBrains Mono`) are bundled locally and embedded via `//go:embed` with a strict `Content-Security-Policy`.
-- **Honest verification:** Reachability verdicts explicitly distinguish `acl-preview`, `packet-filter`, `hujson-estimate`, `drift`, and `unverified` instead of overclaiming certainty.
+- **Honest verification:** Reachability verdicts explicitly distinguish `acl-preview`, `packet-filter`, `hujson-estimate`, `drift`, and `unverified` instead of overclaiming certainty. Unmodeled policy constructs (`via`, `srcPosture`/`defaultSrcPosture`, inferred `autogroup:admin`, unknown `autogroup:*`, `svc:`/`cap:`, unmodeled protocols, invalid port spans) evaluate to `unverified` rather than `allowed`.
 - **Centralized naming:** Binary name, CLI root, module path, image slug, and version live in [internal/brand/brand.go](internal/brand/brand.go) (and [web/src/brand.ts](web/src/brand.ts)).
 
 Report vulnerabilities privately via [SECURITY.md](SECURITY.md).

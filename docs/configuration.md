@@ -48,6 +48,8 @@ If both `--policy-file` and Cloud API credentials are set, the local `--policy-f
 | `--tsnet-hostname` | `tailmesh` | MagicDNS hostname when `--tsnet` is enabled |
 | `--tsnet-dir` | `<UserConfigDir>/tailmesh-tsnet` | State directory when `--tsnet` is enabled (falls back to `.tailmesh-tsnet` if config dir is unavailable) |
 | `--tsnet-tls` | `false` | Serve HTTPS on `:443` via Tailscale TLS instead of HTTP on `:80` when `--tsnet` is enabled |
+| `--allowed-host` | *(loopback only)* | Repeatable extra allowed `Host` header value (env: `TAILMESH_ALLOWED_HOSTS`, comma-separated). `--tsnet` automatically allows the node's MagicDNS names and tailnet IPs. |
+| `--allow-user` | *(owner only)* | Repeatable allowed Tailscale login or `tag:` entry for `--tsnet` `WhoIs` auth (env: `TAILMESH_ALLOW_USERS`, comma-separated). Required on tagged nodes (otherwise all requests return `403`). |
 
 ## `tailmesh doctor` Flags
 
