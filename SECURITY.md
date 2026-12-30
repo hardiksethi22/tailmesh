@@ -22,7 +22,7 @@ We aim to acknowledge reports within 72 hours and coordinate a fix and release b
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` | Yes |
+| `0.2.x` | Yes |
 
 ## Security Model & Trust Boundary
 

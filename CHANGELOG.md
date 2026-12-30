@@ -5,6 +5,29 @@ All notable changes to **tailmesh** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Security
+
+- Validated the `Host` header on every route (including static assets and SSE), allowing loopback by default, repeatable `--allowed-host` / `TAILMESH_ALLOWED_HOSTS`, and dynamic `--tsnet` MagicDNS names and tailnet IPs; rejected others (including empty, malformed, and repeated headers) with HTTP `421`.
+- Authenticated `--tsnet` mode via Tailscale `WhoIs`. Defaults to the node owner only, rejects cross-tailnet shared nodes unless explicitly listed by login via `--allow-user` / `TAILMESH_ALLOW_USERS`, ignores foreign tags, fails closed on tagged self nodes without `--allow-user`, and denies unresolved identities with `403`.
+- Added a loud stderr `WARNING:` when `--listen` is not a loopback address.
+- Sanitized error responses from `/api/tailmesh` and `/api/ping` (plus `PolicySummary.Error` and ping `Error`/`RawOutput` in redact mode) while logging details server-side.
+- Bounded resource use: capped concurrent SSE streams at `16` (`503`), rate-limited `?force=1` with a `2s` cooldown (`429` + `Retry-After`), and coalesced concurrent cold cache misses and force refreshes onto a single `Status` call.
+- Marked unmodeled ACL/grants constructs as `unverified` (never `allowed`) and added Tailscale documentation conformance fixtures.
+
+### Fixed
+
+- Fixed 4 redactor bugs discovered by `FuzzRedactText` (infinite recursion on invalid `/41` CIDR, invalid UTF-8 `strings.ToLower` byte-length panic, regex `\b` rewriting `node-01`, greedy `emailRe` fusing adjacent tokens).
+- Registered Serve/Funnel exposure paths in the frontend privacy redactor token map (`privacy.tsx`).
+
+### Changed
+
+- Added Vitest + React Testing Library coverage for privacy redaction, layout functions, and main views.
+- Split `TailmeshGraph.tsx`, `TailmeshPolicyDiagrams.tsx`, and `TailmeshView.tsx` into focused modules under 400 lines each and lazy-loaded views via `React.lazy` (initial JS bundle trimmed from `672.71 kB` to `304.19 kB`).
+- Added frontend tests, stale-`dist` verification, and live `Host: attacker.example` `421` smoke check to CI and `Makefile`.
+- Updated `README.md`, `SECURITY.md`, and `docs/configuration.md` to match test-proven behavior.
+
 ## [0.1.1] - 2026-12-30
 
 ### Security
