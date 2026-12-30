@@ -9,7 +9,7 @@ mkdir -p ~/tailmesh-stack
 cat > ~/tailmesh-stack/docker-compose.yml <<'EOF'
 services:
   tailmesh:
-    image: ghcr.io/hardiksethi22/tailmesh:0.2.2
+    image: ghcr.io/hardiksethi22/tailmesh:0.3.0
     container_name: tailmesh
     restart: unless-stopped
     read_only: true
@@ -50,9 +50,9 @@ Then open `https://<your-oci-node>.<tailnet>.ts.net:13080/` from any device on y
 
 ```bash
 TMPDIR=$(mktemp -d)
-curl -fsSL https://github.com/hardiksethi22/tailmesh/releases/download/v0.2.2/tailmesh_0.2.2_linux_arm64.tar.gz -o "$TMPDIR/tm.tgz"
-curl -fsSL https://github.com/hardiksethi22/tailmesh/releases/download/v0.2.2/SHA256SUMS.txt -o "$TMPDIR/sums.txt"
-(cd "$TMPDIR" && grep "tailmesh_0.2.2_linux_arm64.tar.gz" sums.txt | sed "s/tailmesh_0.2.2_linux_arm64.tar.gz/tm.tgz/" | sha256sum -c -)
+curl -fsSL https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.0/tailmesh_0.3.0_linux_arm64.tar.gz -o "$TMPDIR/tm.tgz"
+curl -fsSL https://github.com/hardiksethi22/tailmesh/releases/download/v0.3.0/SHA256SUMS.txt -o "$TMPDIR/sums.txt"
+(cd "$TMPDIR" && grep "tailmesh_0.3.0_linux_arm64.tar.gz" sums.txt | sed "s/tailmesh_0.3.0_linux_arm64.tar.gz/tm.tgz/" | sha256sum -c -)
 tar -xzf "$TMPDIR/tm.tgz" -C "$TMPDIR"
 sudo install -m 0755 "$TMPDIR"/tailmesh_*/tailmesh /usr/local/bin/tailmesh
 rm -rf "$TMPDIR"

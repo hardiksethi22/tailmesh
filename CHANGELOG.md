@@ -5,6 +5,25 @@ All notable changes to **tailmesh** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-30
+
+### Added
+
+- `tailmesh diff [--peers] [--isolation] [--json] <old.hujson> <new.hujson>` CLI for CI policy reachability review, keeping `unverified` distinct from `newly_closed` (exit `0`/`1`/`2`).
+- Recorded-fixture and opt-in live Tailscale `/acl/preview` differential conformance harness (`internal/policy/differential_test.go`) and `docs/conformance.md`.
+- CI check verifying `README.md`, `docs/deploy-oci.md`, and `docker-compose.yml` image/release tags match `brand.Version` and `docker.yml` (`internal/brand/doc_tags_test.go`).
+- 5 Architecture Decision Records under `docs/adr/` and a 3-line Porchlight relationship note in `README.md`.
+- Expanded frontend tests (`TailmeshMatrix`, `graph/buildElements`, `policy/buildConnections`, `useTailmeshData` SSE/reconnect/error states, `ErrorBoundary`) and Go coverage (`reconcileUserPreview`, `TSNetAuth` edge cases, `cloudapi` `sanitizeError`).
+
+### Fixed
+
+- Hashed the full normalized snapshot (minus volatile fields `CollectedAt`, `CheckedAt`, `TxBytes`, `RxBytes`, `LastSeen`, `Active`) with SHA-256 so policy edits, isolation flips, and equal-count exposure changes always stream over SSE, and emitted named `event: heartbeat` frames so healthy idle streams no longer trigger fallback polling.
+- Marked `ipset:` / `ipsets` selectors as `unverified` instead of silently evaluating to `denied`.
+
+### Changed
+
+- Tightened `README.md` above the fold to the problem, target audience, one screenshot, and one command.
+
 ## [0.2.2] - 2026-12-30
 
 ### Fixed
