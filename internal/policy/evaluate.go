@@ -215,11 +215,14 @@ func matchesSelector(selector string, peer PeerInput, groups map[string][]string
 
 func ruleConditions(rule PolicyRuleSummary, p *ParsedPolicy, srcPeer PeerInput) []string {
 	var out []string
+	out = append(out, rule.UnmodeledReasons...)
 	if len(rule.Via) > 0 {
 		out = append(out, fmt.Sprintf("Routes traffic via %s; router/app-connector enforcement is not verified from HuJSON alone", strings.Join(rule.Via, ", ")))
 	}
-	posture := rule.SrcPosture
-	if len(posture) == 0 {
+	var posture []string
+	if len(rule.SrcPosture) > 0 {
+		posture = rule.SrcPosture
+	} else if !rule.SkipDefaultPosture {
 		posture = p.DefaultSrcPosture
 	}
 	if len(posture) > 0 {
@@ -234,6 +237,19 @@ func ruleConditions(rule PolicyRuleSummary, p *ParsedPolicy, srcPeer PeerInput) 
 		}
 	}
 	return out
+}
+
+func ruleHasUnmodeledSelector(list []string, isACL bool) bool {
+	for _, raw := range list {
+		target := raw
+		if isACL {
+			target, _ = splitACLTargetAndPorts(raw)
+		}
+		if unmodeledSelectorReason(target) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func resolveCompiledFilterForPeer(dst PeerInput, filters map[string]CompiledNodePacketFilter) (CompiledNodePacketFilter, bool) {
@@ -404,6 +420,7 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 
 			var matchingRules []PolicyRuleSummary
 			var grantedPorts []string
+			var unconditionalPorts []string
 			ruleTypesSet := make(map[string]bool)
 			var conditionNotes []string
 			var viaSet []string
@@ -414,12 +431,15 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 					srcMatch := slices.ContainsFunc(rule.Src, func(s string) bool {
 						return matchesSelector(s, srcPeer, p.Groups, p.Hosts, &dstPeer)
 					})
-					if !srcMatch {
+					unmodeledSrc := ruleHasUnmodeledSelector(rule.Src, false)
+					if !srcMatch && !unmodeledSrc {
 						continue
 					}
 
 					ruleMatchedDst := false
 					ruleAddedPort := false
+					var rulePorts []string
+					unmodeledDst := ruleHasUnmodeledSelector(rule.Dst, rule.RuleType == "acl")
 					if rule.RuleType == "acl" {
 						for _, rawDst := range rule.Dst {
 							target, dstPorts := splitACLTargetAndPorts(rawDst)
@@ -430,7 +450,7 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 									proto = rule.IPProto[0]
 								}
 								for _, pt := range applyACLProto(dstPorts, proto) {
-									grantedPorts = append(grantedPorts, pt)
+									rulePorts = append(rulePorts, pt)
 									ruleAddedPort = true
 								}
 							}
@@ -442,48 +462,66 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 							ruleMatchedDst = true
 							// App-only capability grants have empty rule.Ports and grant zero L3/L4 port access.
 							for _, pt := range rule.Ports {
-								grantedPorts = append(grantedPorts, pt)
+								rulePorts = append(rulePorts, pt)
 								ruleAddedPort = true
 							}
 						}
 					}
 
-					if ruleMatchedDst && ruleAddedPort {
+					// App-only grant with no L3/L4 ports grants zero network access regardless of posture/via.
+					if rule.RuleType == "grant" && len(rule.Ports) == 0 && len(rule.UnmodeledReasons) == 0 {
+						continue
+					}
+
+					if (ruleMatchedDst || unmodeledDst) && (ruleAddedPort || len(rule.UnmodeledReasons) > 0) {
 						matchingRules = append(matchingRules, rule)
 						ruleTypesSet[rule.RuleType] = true
 						viaSet = append(viaSet, rule.Via...)
 						reasons := ruleConditions(rule, p, srcPeer)
+						if (unmodeledSrc || unmodeledDst) && len(reasons) == 0 {
+							reasons = append(reasons, "Rule contains selector not modeled by evaluator")
+						}
 						if len(reasons) > 0 {
 							conditionNotes = append(conditionNotes, reasons...)
-						} else {
+						} else if srcMatch && ruleMatchedDst {
 							hasUnconditionalRule = true
+							unconditionalPorts = append(unconditionalPorts, rulePorts...)
+							grantedPorts = append(grantedPorts, rulePorts...)
 						}
 					}
 				}
 			}
 
+			uncondCollapsed := collapsePortSet(unconditionalPorts)
+			uncondFull := slices.Contains(uncondCollapsed, "*")
 			portsList := collapsePortSet(grantedPorts)
 			fullAccess := slices.Contains(portsList, "*")
+			conditional := len(conditionNotes) > 0 && !uncondFull
+			conditions := uniqueSortedStrings(conditionNotes)
+			via := uniqueSortedStrings(viaSet)
+
 			access := "unknown"
+			verifiedByPF := false
+			verification := VerificationHuJSONEstimate
+			verificationDetail := "Estimated from HuJSON policy; not verified by compiled PacketFilter or /acl/preview."
 			if p != nil {
 				switch {
-				case len(matchingRules) == 0:
+				case conditional:
+					// Unmodeled constructs MUST produce unverified, never allowed.
+					access = "unknown"
+					portsList = []string{}
+					fullAccess = false
+					verification = VerificationUnverified
+					verificationDetail = "Unverified from HuJSON alone (" + strings.Join(conditions, "; ") + ")."
+				case !hasUnconditionalRule:
 					access = "denied"
+					portsList = []string{}
+					fullAccess = false
 				case fullAccess:
 					access = "full"
 				default:
 					access = "scoped"
 				}
-			}
-			conditional := len(matchingRules) > 0 && !hasUnconditionalRule
-			conditions := uniqueSortedStrings(conditionNotes)
-			via := uniqueSortedStrings(viaSet)
-
-			verifiedByPF := false
-			verification := VerificationHuJSONEstimate
-			verificationDetail := "Estimated from HuJSON policy; not verified by compiled PacketFilter or /acl/preview."
-			if conditional && len(conditions) > 0 {
-				verificationDetail = "Estimated from HuJSON policy (conditional: " + strings.Join(conditions, "; ") + ")."
 			}
 			drift := ""
 
@@ -597,6 +635,7 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 
 	// Evaluate approved subnet router CIDRs separately from router host IPs.
 	subnetAccess := make(map[string]SubnetAccessResult, len(opts.SubnetZones))
+	subnetUnverified := make(map[string]map[string][]string, len(opts.SubnetZones))
 	peerByID := make(map[string]PeerInput, len(peers))
 	for _, peer := range peers {
 		peerByID[peer.ID] = peer
@@ -607,6 +646,7 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 			ReachableFromPeers: []string{},
 			AccessByPeer:       map[string][]string{},
 		}
+		unvByPeer := map[string][]string{}
 		if zone.Approved && (p != nil || len(opts.CompiledFilters) > 0) {
 			routerPeer, hasRouter := peerByID[zone.RouterPeerID]
 			var compiledRouter CompiledNodePacketFilter
@@ -635,13 +675,21 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 					other = &rp
 				}
 				var ports []string
+				var unvReasons []string
 				for _, rule := range p.Rules {
 					srcMatch := slices.ContainsFunc(rule.Src, func(s string) bool {
 						return matchesSelector(s, srcPeer, p.Groups, p.Hosts, other)
 					})
-					if !srcMatch {
+					unmodeledSrc := ruleHasUnmodeledSelector(rule.Src, false)
+					if !srcMatch && !unmodeledSrc {
 						continue
 					}
+					if rule.RuleType == "grant" && len(rule.Ports) == 0 && len(rule.UnmodeledReasons) == 0 {
+						continue
+					}
+					var rulePorts []string
+					matched := false
+					unmodeledDst := ruleHasUnmodeledSelector(rule.Dst, rule.RuleType == "acl")
 					if rule.RuleType == "acl" {
 						proto := ""
 						if len(rule.IPProto) > 0 {
@@ -650,22 +698,43 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 						for _, rawDst := range rule.Dst {
 							target, dstPorts := splitACLTargetAndPorts(rawDst)
 							if dstMatchesSubnetCIDR(target, zone.CIDR, p.Hosts) {
-								ports = append(ports, applyACLProto(dstPorts, proto)...)
+								matched = true
+								rulePorts = append(rulePorts, applyACLProto(dstPorts, proto)...)
 							}
 						}
 					} else if slices.ContainsFunc(rule.Dst, func(target string) bool {
 						return dstMatchesSubnetCIDR(target, zone.CIDR, p.Hosts)
 					}) {
-						ports = append(ports, rule.Ports...)
+						matched = true
+						rulePorts = append(rulePorts, rule.Ports...)
+					}
+					if matched || unmodeledDst {
+						reasons := ruleConditions(rule, p, srcPeer)
+						if (unmodeledSrc || unmodeledDst) && len(reasons) == 0 {
+							reasons = append(reasons, "Rule contains selector not modeled by evaluator")
+						}
+						if len(reasons) > 0 {
+							unvReasons = append(unvReasons, reasons...)
+						} else if srcMatch && matched {
+							ports = append(ports, rulePorts...)
+						}
 					}
 				}
-				if len(ports) > 0 {
+				collapsed := collapsePortSet(ports)
+				if len(unvReasons) > 0 && !slices.Contains(collapsed, "*") {
+					unvByPeer[srcPeer.ID] = uniqueSortedStrings(unvReasons)
+					continue
+				}
+				if len(collapsed) > 0 {
 					sa.ReachableFromPeers = append(sa.ReachableFromPeers, srcPeer.ID)
-					sa.AccessByPeer[srcPeer.ID] = collapsePortSet(ports)
+					sa.AccessByPeer[srcPeer.ID] = collapsed
 				}
 			}
 		}
 		subnetAccess[zone.ID] = sa
+		if len(unvByPeer) > 0 {
+			subnetUnverified[zone.ID] = unvByPeer
+		}
 	}
 
 	allTagsSet := make(map[string]struct{})
@@ -729,10 +798,11 @@ func Evaluate(p *ParsedPolicy, source PolicySource, peers []PeerInput, opts Eval
 	}
 
 	return &EvaluationResult{
-		PolicySummary: summary,
-		PeerIDs:       peerIDs,
-		Cells:         cells,
-		PolicyEdges:   policyEdges,
-		SubnetAccess:  subnetAccess,
+		PolicySummary:    summary,
+		PeerIDs:          peerIDs,
+		Cells:            cells,
+		PolicyEdges:      policyEdges,
+		SubnetAccess:     subnetAccess,
+		SubnetUnverified: subnetUnverified,
 	}
 }

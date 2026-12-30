@@ -131,19 +131,22 @@ func TestAppOnlyGrantConfersZeroAccessAndViaPostureAdminAreConditional(t *testin
 		t.Fatalf("app-only grant should deny L3/L4 access, got %+v", appCell)
 	}
 
-	// edge -> db: via + srcPosture => conditional + hujson-estimate + via populated
+	// edge -> db: via + srcPosture => unverified (never allowed) + unknown + via populated
 	edgeCell := eval.Cells[1][3]
-	if edgeCell.Access != "scoped" || !edgeCell.Conditional || edgeCell.Verification != VerificationHuJSONEstimate {
-		t.Fatalf("expected conditional hujson-estimate for via+posture grant, got %+v", edgeCell)
+	if edgeCell.Access != "unknown" || !edgeCell.Conditional || edgeCell.Verification != VerificationUnverified {
+		t.Fatalf("expected unverified/unknown for via+posture grant, got %+v", edgeCell)
 	}
 	if !slices.Equal(edgeCell.Via, []string{"tag:router"}) {
 		t.Fatalf("expected via [tag:router], got %v", edgeCell.Via)
 	}
 
-	// admin -> db: autogroup:admin inferred => conditional + hujson-estimate
+	// admin -> db: autogroup:admin inferred => unverified (never allowed) + unknown
 	adminCell := eval.Cells[2][3]
-	if !adminCell.Conditional || adminCell.Verification != VerificationHuJSONEstimate {
-		t.Fatalf("expected conditional hujson-estimate for inferred autogroup:admin, got %+v", adminCell)
+	if adminCell.Access != "unknown" || !adminCell.Conditional || adminCell.Verification != VerificationUnverified {
+		t.Fatalf("expected unverified/unknown for inferred autogroup:admin, got %+v", adminCell)
+	}
+	if len(eval.PolicyEdges) != 0 {
+		t.Fatalf("unmodeled rules must not emit allowed policy edges, got %+v", eval.PolicyEdges)
 	}
 }
 

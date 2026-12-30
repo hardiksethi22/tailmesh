@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/tailscale/hujson"
@@ -124,6 +125,17 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 		}
 
 		ports := make([]string, 0)
+		var unmodeled []string
+		for _, s := range src {
+			if reason := unmodeledSelectorReason(s); reason != "" {
+				unmodeled = appendUnique(unmodeled, reason)
+			}
+		}
+		if proto := strings.ToLower(strings.TrimSpace(acl.Proto)); proto != "" {
+			if _, ok := normalizeModeledProto(proto); !ok {
+				unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled protocol %q", proto))
+			}
+		}
 		for _, d := range rawDsts {
 			trimmed := strings.TrimSpace(d)
 			if trimmed != "" &&
@@ -139,7 +151,15 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 					})
 				}
 			}
-			_, dstPorts := splitACLTargetAndPorts(d)
+			target, dstPorts := splitACLTargetAndPorts(d)
+			if reason := unmodeledSelectorReason(target); reason != "" {
+				unmodeled = appendUnique(unmodeled, reason)
+			}
+			for _, pt := range dstPorts {
+				if !isValidPortSpanToken(pt) {
+					unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled port spec %q", pt))
+				}
+			}
 			for _, p := range applyACLProto(dstPorts, acl.Proto) {
 				if !slices.Contains(ports, p) {
 					ports = append(ports, p)
@@ -151,17 +171,24 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 		}
 
 		rule := PolicyRuleSummary{
-			Index:    ruleIdx,
-			RuleType: "acl",
-			Action:   "accept",
-			Src:      src,
-			Dst:      rawDsts,
-			Ports:    ports,
+			Index:            ruleIdx,
+			RuleType:         "acl",
+			Action:           "accept",
+			Src:              src,
+			Dst:              rawDsts,
+			Ports:            ports,
+			UnmodeledReasons: unmodeled,
 		}
 		if proto := strings.TrimSpace(acl.Proto); proto != "" {
-			rule.IPProto = []string{proto}
+			if norm, ok := normalizeModeledProto(proto); ok {
+				rule.IPProto = []string{norm}
+			} else {
+				rule.IPProto = []string{strings.ToLower(proto)}
+			}
 		}
-		if len(acl.SrcPosture) > 0 {
+		if acl.SrcPosture != nil && len(acl.SrcPosture) == 0 {
+			rule.SkipDefaultPosture = true
+		} else if len(acl.SrcPosture) > 0 {
 			rule.SrcPosture = append([]string(nil), acl.SrcPosture...)
 		}
 		rules = append(rules, rule)
@@ -171,6 +198,17 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 	for _, grant := range parsed.Grants {
 		src := append([]string(nil), grant.Src...)
 		dst := append([]string(nil), grant.Dst...)
+		var unmodeled []string
+		for _, s := range src {
+			if reason := unmodeledSelectorReason(s); reason != "" {
+				unmodeled = appendUnique(unmodeled, reason)
+			}
+		}
+		for _, d := range dst {
+			if reason := unmodeledSelectorReason(d); reason != "" {
+				unmodeled = appendUnique(unmodeled, reason)
+			}
+		}
 		if slices.Contains(src, "autogroup:self") {
 			warnings = append(warnings, PolicyWarning{
 				ID:       "autogroup-self-src",
@@ -189,14 +227,18 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 		}
 
 		// App-only capability grants confer zero L3/L4 network port access.
-		ports := normalizeGrantIPPorts(grant.IP)
+		ports, ipUnmodeled := normalizeGrantIPPortsChecked(grant.IP)
+		for _, reason := range ipUnmodeled {
+			unmodeled = appendUnique(unmodeled, reason)
+		}
 		rule := PolicyRuleSummary{
-			Index:    ruleIdx,
-			RuleType: "grant",
-			Action:   "accept",
-			Src:      src,
-			Dst:      dst,
-			Ports:    ports,
+			Index:            ruleIdx,
+			RuleType:         "grant",
+			Action:           "accept",
+			Src:              src,
+			Dst:              dst,
+			Ports:            ports,
+			UnmodeledReasons: unmodeled,
 		}
 		if len(grant.App) > 0 {
 			rule.GrantApps = grant.App
@@ -204,7 +246,9 @@ func ParseHuJSON(raw string) (*ParsedPolicy, error) {
 		if len(grant.Via) > 0 {
 			rule.Via = append([]string(nil), grant.Via...)
 		}
-		if len(grant.SrcPosture) > 0 {
+		if grant.SrcPosture != nil && len(grant.SrcPosture) == 0 {
+			rule.SkipDefaultPosture = true
+		} else if len(grant.SrcPosture) > 0 {
 			rule.SrcPosture = append([]string(nil), grant.SrcPosture...)
 		}
 		rules = append(rules, rule)
@@ -437,25 +481,129 @@ func splitTrimmedCSV(s string) []string {
 	return out
 }
 
-func normalizeGrantIPPorts(ipSpec []string) []string {
+func appendUnique(dst []string, val string) []string {
+	if val == "" || slices.Contains(dst, val) {
+		return dst
+	}
+	return append(dst, val)
+}
+
+func isModeledAutogroup(sel string) bool {
+	switch sel {
+	case "autogroup:internet", "autogroup:tagged", "autogroup:member", "autogroup:self", "autogroup:admin":
+		return true
+	default:
+		return false
+	}
+}
+
+func unmodeledSelectorReason(raw string) string {
+	sel := strings.TrimSpace(raw)
+	if sel == "" {
+		return ""
+	}
+	if strings.HasPrefix(sel, "autogroup:") && !isModeledAutogroup(sel) {
+		return fmt.Sprintf("unmodeled selector %q", sel)
+	}
+	if strings.HasPrefix(sel, "svc:") {
+		return fmt.Sprintf("unmodeled service selector %q", sel)
+	}
+	if strings.HasPrefix(sel, "cap:") {
+		return fmt.Sprintf("unmodeled capability selector %q", sel)
+	}
+	return ""
+}
+
+func normalizeModeledProto(proto string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(proto)) {
+	case "*":
+		return "*", true
+	case "tcp", "6":
+		return "tcp", true
+	case "udp", "17":
+		return "udp", true
+	case "icmp", "icmpv4", "icmpv6", "1", "58":
+		return "icmp", true
+	default:
+		return "", false
+	}
+}
+
+func isValidPortSpanToken(tok string) bool {
+	t := strings.TrimSpace(tok)
+	if t == "*" {
+		return true
+	}
+	if dash := strings.IndexByte(t, '-'); dash != -1 {
+		if strings.IndexByte(t[dash+1:], '-') != -1 {
+			return false
+		}
+		first, err1 := strconv.Atoi(t[:dash])
+		last, err2 := strconv.Atoi(t[dash+1:])
+		return err1 == nil && err2 == nil && first >= 1 && last <= 65535 && first <= last
+	}
+	n, err := strconv.Atoi(t)
+	return err == nil && n >= 1 && n <= 65535
+}
+
+func normalizeGrantIPPortsChecked(ipSpec []string) ([]string, []string) {
 	if len(ipSpec) == 0 {
 		// App-only capability grants confer zero L3/L4 network port access.
-		return []string{}
+		return []string{}, nil
 	}
 	out := make([]string, 0, len(ipSpec))
+	var unmodeled []string
 	for _, entry := range ipSpec {
 		trimmed := strings.ToLower(strings.TrimSpace(entry))
 		if trimmed == "" {
 			continue
 		}
-		switch trimmed {
-		case "icmp", "icmpv4", "icmpv6", "1", "58":
-			out = append(out, "icmp")
-		default:
-			out = append(out, trimmed)
+		if trimmed == "*" {
+			out = append(out, "*")
+			continue
 		}
+		if proto, ok := normalizeModeledProto(trimmed); ok && proto == "icmp" {
+			out = append(out, "icmp")
+			continue
+		}
+		if colon := strings.IndexByte(trimmed, ':'); colon != -1 {
+			if strings.IndexByte(trimmed[colon+1:], ':') != -1 {
+				unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled grant ip %q", entry))
+				continue
+			}
+			rawProto := trimmed[:colon]
+			portSpan := trimmed[colon+1:]
+			normProto, ok := normalizeModeledProto(rawProto)
+			if !ok {
+				unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled protocol %q in grant ip %q", rawProto, entry))
+				continue
+			}
+			if normProto == "icmp" {
+				if portSpan != "*" {
+					unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled icmp selector %q", entry))
+					continue
+				}
+				out = append(out, "icmp")
+				continue
+			}
+			if !isValidPortSpanToken(portSpan) {
+				unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled port spec %q", entry))
+				continue
+			}
+			if normProto == "*" && portSpan == "*" {
+				out = append(out, "*")
+			} else {
+				out = append(out, normProto+":"+portSpan)
+			}
+			continue
+		}
+		if isValidPortSpanToken(trimmed) {
+			out = append(out, trimmed)
+			continue
+		}
+		unmodeled = appendUnique(unmodeled, fmt.Sprintf("unmodeled grant ip %q", entry))
 	}
-	return out
+	return out, unmodeled
 }
 
 func applyACLProto(ports []string, proto string) []string {
@@ -463,16 +611,22 @@ func applyACLProto(ports []string, proto string) []string {
 	if p == "" {
 		return ports
 	}
-	switch p {
-	case "icmp", "icmpv4", "icmpv6", "1", "58":
+	norm, ok := normalizeModeledProto(p)
+	if !ok {
+		norm = p
+	}
+	if norm == "icmp" {
 		return []string{"icmp"}
+	}
+	if norm == "*" {
+		return ports
 	}
 	out := make([]string, len(ports))
 	for i, port := range ports {
 		if strings.Contains(port, ":") {
 			out[i] = port
 		} else {
-			out[i] = p + ":" + port
+			out[i] = norm + ":" + port
 		}
 	}
 	return out

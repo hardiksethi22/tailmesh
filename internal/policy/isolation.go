@@ -134,6 +134,12 @@ func EvaluateIsolationChecks(
 				results = append(results, res)
 				continue
 			}
+			if reasons := eval.SubnetUnverified[zone.ID][fromPeer.ID]; len(reasons) > 0 {
+				res.Status = "unverified"
+				res.Detail = fmt.Sprintf("Subnet %s path depends on unmodeled policy constructs (%s).", zone.CIDR, strings.Join(reasons, "; "))
+				results = append(results, res)
+				continue
+			}
 
 			ports := sa.AccessByPeer[fromPeer.ID]
 			allowed := portAllowedBySet(ports, rule.Port)
@@ -189,7 +195,7 @@ func portAllowedBySet(ports []string, targetPort int) bool {
 		}
 		if colon := strings.IndexByte(tok, ':'); colon > 0 {
 			proto := tok[:colon]
-			if proto != "tcp" && proto != "0" {
+			if proto != "tcp" && proto != "6" && proto != "*" {
 				continue
 			}
 			tok = tok[colon+1:]

@@ -36,9 +36,11 @@ type PolicyRuleSummary struct {
 	Ports       []string       `json:"ports"`
 	IPProto     []string       `json:"ipProto,omitempty"`
 	GrantApps   map[string]any `json:"grantApps,omitempty"`
-	Via         []string       `json:"via,omitempty"`
-	SrcPosture  []string       `json:"srcPosture,omitempty"`
-	Description string         `json:"description,omitempty"`
+	Via                []string       `json:"via,omitempty"`
+	SrcPosture         []string       `json:"srcPosture,omitempty"`
+	SkipDefaultPosture bool           `json:"skipDefaultPosture,omitempty"`
+	UnmodeledReasons   []string       `json:"unmodeledReasons,omitempty"`
+	Description        string         `json:"description,omitempty"`
 }
 
 // SSHRuleSummary summarizes a Tailscale SSH policy rule.
@@ -226,11 +228,12 @@ type EvaluateOptions struct {
 
 // EvaluationResult bundles the evaluated summary, matrix, policy edges, and subnet access maps.
 type EvaluationResult struct {
-	PolicySummary PolicySummary
-	PeerIDs       []string
-	Cells         [][]ReachabilityCell
-	PolicyEdges   []PolicyEdge
-	SubnetAccess  map[string]SubnetAccessResult
+	PolicySummary    PolicySummary
+	PeerIDs          []string
+	Cells            [][]ReachabilityCell
+	PolicyEdges      []PolicyEdge
+	SubnetAccess     map[string]SubnetAccessResult
+	SubnetUnverified map[string]map[string][]string
 }
 
 // ACLPreviewMatch mirrors a single match entry from Tailscale /acl/preview.
