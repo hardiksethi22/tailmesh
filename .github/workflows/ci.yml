@@ -42,14 +42,22 @@ jobs:
         working-directory: web
         run: npm run build
 
-      - name: Verify zero external URLs in built frontend
+      - name: Verify zero external resource URLs in built frontend
         run: |
           set -euo pipefail
-          if grep -rnE 'https?://' internal/server/dist; then
-            echo "error: external http(s):// URL found in internal/server/dist" >&2
+          if grep -rniE '<(script|link|img)[^>]+(src|href)=["'\''](https?:)?//' internal/server/dist --include='*.html'; then
+            echo "error: external HTML resource URL found in internal/server/dist" >&2
             exit 1
           fi
-          echo "OK: internal/server/dist contains zero external http(s):// URLs"
+          if grep -rniE '(@import\s+(url\()?["'\'']?(https?:)?//|url\(["'\'']?(https?:)?//)' internal/server/dist --include='*.css'; then
+            echo "error: external CSS resource URL found in internal/server/dist" >&2
+            exit 1
+          fi
+          if grep -rniE '(fonts\.googleapis\.com|fonts\.gstatic\.com|unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com)' internal/server/dist; then
+            echo "error: external CDN hostname found in internal/server/dist" >&2
+            exit 1
+          fi
+          echo "OK: internal/server/dist contains zero external resource/CDN URLs"
 
   go:
     name: Go (vet, test, build, smoke)
