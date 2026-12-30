@@ -3,6 +3,7 @@
 [![CI](https://github.com/hardiksethi22/tailmesh/actions/workflows/ci.yml/badge.svg)](https://github.com/hardiksethi22/tailmesh/actions/workflows/ci.yml)
 [![Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-0ea5e9)](https://hardiksethi22.github.io/tailmesh/)
 [![Release](https://img.shields.io/github/v/release/hardiksethi22/tailmesh)](https://github.com/hardiksethi22/tailmesh/releases)
+[![GitHub stars](https://img.shields.io/github/stars/hardiksethi22/tailmesh)](https://github.com/hardiksethi22/tailmesh/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **See which Tailscale devices can actually talk to each other, why a peer fell back to DERP, and what is publicly exposed via Funnel — without granting write access or handing over SSH keys.**
@@ -19,6 +20,8 @@ docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
 ```
 
 Or open the [live browser demo](https://hardiksethi22.github.io/tailmesh/). Independent open-source project, not affiliated with or endorsed by Tailscale Inc.
+
+If tailmesh helps you inspect or debug your tailnet, consider giving it a star on [GitHub](https://github.com/hardiksethi22/tailmesh).
 
 ## Relationship to Porchlight
 
