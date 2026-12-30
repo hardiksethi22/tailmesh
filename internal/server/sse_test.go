@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,19 +63,32 @@ func cloneBaseSnapshot(t *testing.T) collector.TailmeshSnapshot {
 	return snap
 }
 
+func cloneSnapshot(t *testing.T, src collector.TailmeshSnapshot) collector.TailmeshSnapshot {
+	t.Helper()
+	b, err := json.Marshal(src)
+	if err != nil {
+		t.Fatalf("marshal base snapshot: %v", err)
+	}
+	var out collector.TailmeshSnapshot
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("unmarshal snapshot copy: %v", err)
+	}
+	return out
+}
+
 func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testing.T) {
 	base := cloneBaseSnapshot(t)
 	baseSig := snapshotSignature(base)
 
 	t.Run("no change produces identical signature", func(t *testing.T) {
-		same := cloneBaseSnapshot(t)
+		same := cloneSnapshot(t, base)
 		if got := snapshotSignature(same); got != baseSig {
 			t.Fatalf("expected identical signature, got %s vs %s", got, baseSig)
 		}
 	})
 
 	t.Run("volatile fields produce identical signature", func(t *testing.T) {
-		noisy := cloneBaseSnapshot(t)
+		noisy := cloneSnapshot(t, base)
 		noisy.CollectedAt = "2099-01-01T00:00:00Z"
 		tx, rx := int64(999999), int64(888888)
 		active := true
@@ -104,7 +118,7 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 	})
 
 	t.Run("reordered peers produce identical signature", func(t *testing.T) {
-		reordered := cloneBaseSnapshot(t)
+		reordered := cloneSnapshot(t, base)
 		if len(reordered.Peers) >= 2 {
 			// Copy before swapping because DemoSnapshot points Self at &peers[0].
 			peers := append([]collector.TailmeshPeer(nil), reordered.Peers...)
@@ -117,7 +131,7 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 	})
 
 	t.Run("isolation check flipping pass to fail changes signature", func(t *testing.T) {
-		flipped := cloneBaseSnapshot(t)
+		flipped := cloneSnapshot(t, base)
 		if len(flipped.IsolationChecks) == 0 {
 			t.Fatal("demo snapshot has no isolation checks")
 		}
@@ -128,7 +142,7 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 	})
 
 	t.Run("policy-only edit changes signature", func(t *testing.T) {
-		edited := cloneBaseSnapshot(t)
+		edited := cloneSnapshot(t, base)
 		edited.PolicySummary.Warnings = append(edited.PolicySummary.Warnings, policy.PolicyWarning{
 			ID:       "test-warning",
 			Severity: "warn",
@@ -141,7 +155,7 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 	})
 
 	t.Run("exposure content flip at same count changes signature", func(t *testing.T) {
-		edited := cloneBaseSnapshot(t)
+		edited := cloneSnapshot(t, base)
 		if len(edited.Exposures) == 0 {
 			t.Fatal("demo snapshot has no exposures")
 		}
