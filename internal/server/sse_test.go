@@ -151,14 +151,18 @@ func TestSnapshotSignatureDetectsNonPeerChangesAndIgnoresVolatileFields(t *testi
 
 func TestSSEStreamStreamsPolicyChangeOnceAndEmitsHeartbeatEvent(t *testing.T) {
 	var phase atomic.Int32
+	base := cloneBaseSnapshot(t)
 	s := newTestServer(t, Options{
 		PollInterval:      25 * time.Millisecond,
 		KeepaliveInterval: 60 * time.Millisecond,
 		SnapshotFunc: func(_ context.Context, _ bool) (collector.TailmeshSnapshot, error) {
-			snap := cloneBaseSnapshot(t)
+			snap := base
 			snap.CollectedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			peers := append([]collector.TailmeshPeer(nil), base.Peers...)
 			tx := int64(phase.Load()*100 + 1)
-			snap.Peers[0].TxBytes = &tx
+			peers[0].TxBytes = &tx
+			snap.Peers = peers
+			snap.PolicySummary.Rules = append([]policy.PolicyRuleSummary(nil), base.PolicySummary.Rules...)
 			if phase.Load() == 1 {
 				snap.PolicySummary.Rules = append(snap.PolicySummary.Rules, policy.PolicyRuleSummary{
 					Index:    99,
